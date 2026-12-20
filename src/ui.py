@@ -1288,7 +1288,32 @@ class App:
             self.paned.sashpos(0, total - PREVIEW_MIN)
 
 
+def set_window_icon(root):
+    """Use the CV Builder icon for every window instead of Tk's default feather."""
+    assets = paths.BUNDLE_ROOT / "assets"
+    try:
+        if paths.IS_WINDOWS:
+            # The .ico has hand-drawn small sizes, so the title bar stays sharp.
+            root.iconbitmap(default=str(assets / "CVBuilder.ico"))
+        else:
+            images = [tk.PhotoImage(file=str(assets / name)) for name in ("icon.png", "icon-32.png")]
+            root.iconphoto(True, *images)
+            root._icon_images = images  # keep a reference or Tk drops them
+    except (tk.TclError, OSError):
+        pass  # a missing icon is cosmetic; never stop the app over it
+
+
 def run_app():
+    if paths.IS_WINDOWS and not paths.IS_FROZEN:
+        # Running from source, the taskbar would group the window under python.exe
+        # and show its icon. The installed exe already has its own identity, and
+        # setting one there would split it from its pinned shortcut.
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("CVBuilder.App")
+        except (AttributeError, OSError):
+            pass
     root = TkinterDnD.Tk() if TkinterDnD is not None else tk.Tk()
+    set_window_icon(root)
     App(root)
     root.mainloop()
