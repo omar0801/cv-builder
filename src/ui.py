@@ -20,7 +20,8 @@ from tkinter import ttk, messagebox, filedialog
 import sv_ttk
 
 from src import paths, latex, jobs, settings
-from src.ui_dialogs import show_log_excerpt, explain_missing_pdflatex, ask_candidate_name, show_help
+from src.ui_dialogs import (show_log_excerpt, explain_missing_pdflatex, ask_candidate_name,
+                            ask_api_key, show_help)
 from src.ui_widgets import (
     UI_FONT, FONT_SIZE, FONT_SIZE_LG, MOD_KEY, MOD_LABEL, RETURN_LABEL,
     ERROR_FG, WARN_FG, HINT_FG, DROP_FG,
@@ -35,6 +36,7 @@ except Exception:
     DND_FILES = None
 
 APP_NAME = "CV and Cover Letter Builder"
+AI_MODELS = settings.AI_MODELS
 LEFT_MIN, PREVIEW_MIN = 440, 320
 GROUP_GAP = 12      # space between groups
 ROW_GAP = 4         # space between rows inside a group
@@ -173,6 +175,13 @@ class App:
 
         settings_menu = tk.Menu(menubar, tearoff=0)
         settings_menu.add_command(label="Your name...", command=self.on_edit_name)
+        settings_menu.add_command(label="Claude API key...", command=self.on_edit_api_key)
+        model_menu = tk.Menu(settings_menu, tearoff=0)
+        self.ai_model_var = tk.StringVar(value=self.user_settings.get("ai_model", "claude-opus-5-5"))
+        for model_id, label in AI_MODELS.items():
+            model_menu.add_radiobutton(label=label, value=model_id, variable=self.ai_model_var,
+                                       command=self._save_ai_model)
+        settings_menu.add_cascade(label="AI model", menu=model_menu)
         menubar.add_cascade(label="Settings", menu=settings_menu)
 
         help_menu = tk.Menu(menubar, name="help", tearoff=0)
@@ -253,6 +262,31 @@ class App:
         self.link_entry.grid(row=2, column=1, sticky="we", pady=ROW_GAP)
         ttk.Label(job, text="Optional. Saved with the application; the posting page is downloaded if possible.",
                   style="Hint.TLabel", wraplength=380, justify="left").grid(row=3, column=1, sticky="w")
+
+        dhead = ttk.Frame(job)
+        dhead.grid(row=4, column=0, columnspan=2, sticky="we", pady=(GROUP_GAP, ROW_GAP))
+        ttk.Label(dhead, text="Job description").pack(side="left")
+        ttk.Label(dhead, text="Paste the posting. Used by the AI buttons.",
+                  style="Hint.TLabel").pack(side="left", padx=(12, 0))
+        self.desc_count = tk.StringVar()
+        ttk.Label(dhead, textvariable=self.desc_count, style="Hint.TLabel").pack(side="right")
+        dframe, self.desc_text = self._make_text(job, height=5)
+        dframe.grid(row=5, column=0, columnspan=2, sticky="nsew")
+        self._watch_text(self.desc_text, self.desc_count, "description")
+
+        airow = ttk.Frame(job)
+        airow.grid(row=6, column=0, columnspan=2, sticky="we", pady=(ROW_GAP + 2, 0))
+        self.ai_btn = ttk.Button(airow, text="Suggest with AI", command=self.on_ai_suggest)
+        self.ai_btn.pack(side="left")
+        self.copy_prompt_btn = ttk.Button(airow, text="Copy prompt", command=self.on_ai_copy_prompt)
+        self.copy_prompt_btn.pack(side="left", padx=(8, 0))
+        self.paste_reply_btn = ttk.Button(airow, text="Paste reply", command=self.on_ai_paste_reply)
+        self.paste_reply_btn.pack(side="left", padx=(8, 0))
+        ttk.Label(job, text="Claude picks projects and writes the summary and cover letter for you to "
+                            "review. Suggest with AI needs an API key (Settings). No key? Copy the prompt "
+                            "into any Claude chat, copy its reply, then press Paste reply.",
+                  style="Hint.TLabel", wraplength=420, justify="left").grid(
+            row=7, column=0, columnspan=2, sticky="w", pady=(ROW_GAP, 0))
         self.company_var.trace_add("write", lambda *_: self._clear_invalid("company"))
         self.role_var.trace_add("write", lambda *_: self._clear_invalid("role"))
 
@@ -486,6 +520,7 @@ class App:
             company=self.company_var.get().strip(),
             role=self.role_var.get().strip(),
             job_link=self.link_var.get().strip(),
+            job_description=self.desc_text.get("1.0", "end-1c").strip(),
             candidate_name=self.user_settings.get("candidate_name", "").strip(),
             make_cv=self.make_cv_var.get(),
             summary=self.summary_text.get("1.0", "end-1c").strip(),
@@ -508,6 +543,7 @@ class App:
         self.company_var.set(req.company if keep_job else "")
         self.role_var.set(req.role if keep_job else "")
         self.link_var.set(req.job_link if keep_job else "")
+        self._set_text(self.desc_text, (req.job_description or "") if keep_job else "")
         self.make_cv_var.set(bool(req.make_cv))
         self._set_text(self.summary_text, req.summary or "")
         self.raw_summary_var.set(bool(req.raw_summary))
@@ -539,6 +575,7 @@ class App:
         self.company_var.set("")
         self.role_var.set("")
         self.link_var.set("")
+        self._set_text(self.desc_text, "")
         self.make_cv_var.set(True)
         self._set_text(self.summary_text, "")
         self.raw_summary_var.set(False)
@@ -877,13 +914,186 @@ class App:
         self.set_status(f"Saved your name: {name}." if name else "Your name was cleared.")
 
     # =========================
+    # AI suggestions (src/ai.py)
+    # =========================
+
+    def on_edit_api_key(self):
+        from src import ai
+        answer = ask_api_key(self.root, bool(ai.get_api_key()))
+        if answer is None:
+            return
+        action, key = answer
+        try:
+            ai.save_api_key(key if action == "save" else "")
+        except ai.AIError as e:
+            self.set_status(str(e), "error")
+            return
+        self.set_status("Saved your Claude API key." if action == "save" else "Removed the saved Claude API key.")
+
+    def _save_ai_model(self):
+        model = self.ai_model_var.get()
+        self.user_settings["ai_model"] = model
+        try:
+            settings.save_settings({"ai_model": model})
+        except OSError as e:
+            self.set_status(f"Could not save the setting: {e}", "error")
+            return
+        self.set_status(f"AI model: {AI_MODELS.get(model, model)}.")
+
+    def _ai_job_inputs(self):
+        """(company, role, description text, job link) from the form."""
+        return (self.company_var.get().strip(), self.role_var.get().strip(),
+                self.desc_text.get("1.0", "end-1c").strip(), self.link_var.get().strip())
+
+    def _ai_fill_description(self, fetched: str):
+        """Show a description downloaded from the job link, so it is visible and saved."""
+        if fetched and not self.desc_text.get("1.0", "end-1c").strip():
+            self._set_text(self.desc_text, fetched)
+
+    @staticmethod
+    def _ai_error_text(err: Exception) -> str:
+        from src import ai
+        if isinstance(err, ai.AIError):
+            return str(err)
+        return f"AI suggestion failed: {' '.join(str(err).split()) or err.__class__.__name__}"
+
+    def _ai_will_replace(self) -> bool:
+        """Ask before replacing text the user already wrote."""
+        has_text = (self.summary_text.get("1.0", "end-1c").strip()
+                    or self.cover_text.get("1.0", "end-1c").strip())
+        if not has_text:
+            return True
+        return messagebox.askyesno(
+            "Replace your text?",
+            "Claude's suggestions replace the current summary, cover letter and project selection. Continue?",
+            parent=self.root)
+
+    def _ai_start(self, status: str, job: callable):
+        """Run job() -> (kind, value) on a worker thread; it may download the job link first."""
+        company, role, desc, link = self._ai_job_inputs()
+        if not desc and not link:
+            self.set_status("Paste the job description first (or add a job link).", "warn")
+            self.desc_text.focus_set()
+            return
+        if not self.projects:
+            self.set_status("Your project list is empty. Add some .tex projects first.", "warn")
+            return
+        projects = [dict(p) for p in self.projects]
+        events = self.events
+
+        def work():
+            fetched = ""
+            try:
+                text = desc
+                if not text:
+                    from src import ai
+                    events.put(("progress", "Reading the job link..."))
+                    fetched = text = ai.fetch_job_text(link)
+                    if not text:
+                        raise ai.AIError("Could not read the job link. Paste the job description instead.")
+                events.put(("progress", status))
+                kind, value = job(company, role, text, projects)
+                events.put((kind, (value, fetched)))
+            except Exception as e:
+                events.put(("ai_error", (e, fetched)))
+
+        self.set_busy(True)
+        self.set_status(status)
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_ai_suggest(self):
+        if self.busy:
+            return
+        from src import ai
+        if not ai.get_api_key():
+            if messagebox.askyesno(
+                    "Claude API key needed",
+                    "Suggest with AI needs a Claude API key. Add one now?\n\n"
+                    "No key? Use Copy prompt and Paste reply instead: they work with any Claude chat.",
+                    parent=self.root):
+                self.on_edit_api_key()
+            if not ai.get_api_key():
+                return
+        if not self._ai_will_replace():
+            return
+        model = self.ai_model_var.get()
+
+        def job(company, role, text, projects):
+            return "ai_done", ai.suggest(company, role, text, projects, model=model)
+
+        self._ai_start("Asking Claude for suggestions (usually 20 to 60 seconds)...", job)
+
+    def on_ai_copy_prompt(self):
+        if self.busy:
+            return
+        from src import ai
+
+        def job(company, role, text, projects):
+            return "ai_prompt", ai.chat_prompt(company, role, text, projects)
+
+        self._ai_start("Preparing the prompt...", job)
+
+    def _copy_prompt_text(self, prompt: str):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(prompt)
+        self.set_status("Prompt copied. Paste it into a Claude chat (claude.ai or the Claude app), "
+                        "copy Claude's whole reply, then press Paste reply.")
+
+    def on_ai_paste_reply(self):
+        if self.busy:
+            return
+        from src import ai
+        try:
+            reply = self.root.clipboard_get()
+        except tk.TclError:
+            reply = ""
+        try:
+            result = ai.parse_chat_reply(reply, self.projects)
+        except ai.AIError as e:
+            self.set_status(str(e), "error")
+            return
+        if self._ai_will_replace():
+            self._apply_ai(result)
+
+    def _apply_ai(self, result):
+        if not self.make_cv_var.get():
+            self.make_cv_var.set(True)
+            self._toggle_cv()
+        self.raw_summary_var.set(False)
+        self._set_text(self.summary_text, result.summary)
+        lookup = {_norm(p["path"]): i for i, p in enumerate(self.projects)}
+        self.project_list.selection_clear(0, tk.END)
+        for pth in result.project_paths:
+            idx = lookup.get(_norm(pth))
+            if idx is not None:
+                self.project_list.selection_set(idx)
+        sel = self.project_list.curselection()
+        if sel:
+            self.project_list.see(sel[0])
+        self._on_projects_changed()
+        if result.cover_letter:
+            if not self.make_cover_var.get():
+                self.make_cover_var.set(True)
+                self._toggle_cover()
+            self._set_text(self.cover_text, result.cover_letter)
+        self._clear_all_invalid()
+
+        n = len(result.project_paths)
+        msg = (f"Claude picked {n} project{'s' if n != 1 else ''} and wrote the summary and cover letter. "
+               "Review and edit them, then press Generate.")
+        if result.reasons:
+            msg += " Why: " + " ".join(f"{name}: {why}" for name, why in result.reasons.items())
+        extra = " ".join(result.warnings + ([f"Note: {result.notes}"] if result.notes else []))
+        self.set_status(msg + (" " + extra if extra else ""), "warn" if extra else "info")
+
+    # =========================
     # Build: worker thread -> queue -> Tk thread
     # =========================
 
     def set_busy(self, value: bool):
         self.busy = value
         self.root.config(cursor="watch" if value else "")
-        for b in (self.generate_btn, self.new_btn):
+        for b in (self.generate_btn, self.new_btn, self.ai_btn, self.copy_prompt_btn, self.paste_reply_btn):
             b.state(["disabled"] if value else ["!disabled"])
 
     def on_generate(self, _evt=None):
@@ -968,6 +1178,18 @@ class App:
                 elif kind == "error":
                     self.set_busy(False)
                     self.on_failure(payload)
+                elif kind == "ai_done":
+                    self.set_busy(False)
+                    self._ai_fill_description(payload[1])
+                    self._apply_ai(payload[0])
+                elif kind == "ai_prompt":
+                    self.set_busy(False)
+                    self._ai_fill_description(payload[1])
+                    self._copy_prompt_text(payload[0])
+                elif kind == "ai_error":
+                    self.set_busy(False)
+                    self._ai_fill_description(payload[1])
+                    self.set_status(self._ai_error_text(payload[0]), "error")
         except queue.Empty:
             pass
         self.root.after(100, self._pump_events)

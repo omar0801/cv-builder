@@ -195,6 +195,24 @@ Edit the files in `modules/` to reflect your background:
 
 ---
 
+## AI suggestions
+
+Paste the job description into the **Job description** box (or give a job link the app can read). Claude then picks the best projects from your library, writes a tailored summary and drafts the cover letter, using only what is in your own CV sections (`modules/*.tex`) and projects. The result fills the form for you to review and edit; nothing is generated until you press Generate. There are two ways to use it:
+
+* **Suggest with AI** (one click). Needs a Claude API key: **Settings, Claude API key**. Create one at platform.claude.com under API keys. The key is stored in Windows Credential Manager or the macOS Keychain, never in a file; the `ANTHROPIC_API_KEY` environment variable also works. API use is billed to your Claude Console account, separately from a claude.ai subscription (Max, Ultra and Team plans include monthly API credits). Rough cost per application, chosen under **Settings, AI model**:
+
+  | Model | Per application |
+  |---|---|
+  | Claude Opus 5.5 (default, best writing) | about $0.10 |
+  | Claude Sonnet 5.5 | about $0.05 |
+  | Claude Haiku 5.5 | under $0.01 |
+
+* **Copy prompt, then Paste reply** (free, no API key). Press **Copy prompt**, paste it into a Claude chat (claude.ai or the Claude app, any plan including free), copy Claude's whole reply, then press **Paste reply**.
+
+The job description is saved with the application (`job-description.txt` in its folder, and in History).
+
+---
+
 ## Installing (no Python or LaTeX needed)
 
 Download the latest release from the repository's **Releases** page:

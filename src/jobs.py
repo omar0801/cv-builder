@@ -164,6 +164,7 @@ class BuildRequest:
     company: str
     role: str
     job_link: str = ""
+    job_description: str = ""
     candidate_name: str = ""
     make_cv: bool = True
     summary: str = ""
@@ -219,6 +220,8 @@ def create_job_folder(req: BuildRequest) -> Path:
         f"**Created:** {datetime.now().strftime('%Y-%m-%d %H:%M')}\n"
     )
     (job_folder / "job-notes.md").write_text(notes, encoding="utf-8")
+    if req.job_description.strip():
+        (job_folder / "job-description.txt").write_text(req.job_description.strip() + "\n", encoding="utf-8")
     save_application_record(job_folder, req)
     return job_folder
 

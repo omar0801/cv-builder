@@ -7,8 +7,16 @@ from pathlib import Path
 
 from src import paths
 
+# AI model choices (see src/ai.py), best first, with a rough cost per application.
+AI_MODELS = {
+    "claude-opus-5-5": "Claude Opus 5.5 (best writing, about $0.10 per application)",
+    "claude-sonnet-5-5": "Claude Sonnet 5.5 (about $0.05 per application)",
+    "claude-haiku-5-5": "Claude Haiku 5.5 (cheapest, under $0.01 per application)",
+}
+
 DEFAULTS = {
     "candidate_name": "",
+    "ai_model": "claude-opus-5-5",  # see ai.MODELS; the API key lives in the system keychain
 }
 
 

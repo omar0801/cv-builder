@@ -16,7 +16,7 @@ class SettingsTests(unittest.TestCase):
         self.addCleanup(p.stop)
 
     def test_defaults_when_missing(self):
-        self.assertEqual(settings.load_settings(), {"candidate_name": ""})
+        self.assertEqual(settings.load_settings(), settings.DEFAULTS)
 
     def test_round_trip(self):
         settings.save_settings({"candidate_name": "Zoë Ångström", "junk": 1})
