@@ -18,6 +18,7 @@ if not TECTONIC.is_file():
     sys.exit(f"{TECTONIC} is missing. Run: python scripts/fetch_tectonic.py")
 
 datas = [
+    ('assets', 'assets'),
     ('base', 'base'),
     ('modules', 'modules'),
 ]
@@ -54,6 +55,7 @@ exe = EXE(
     strip=False,
     upx=USE_UPX,
     console=False,
+    icon='assets/CVBuilder.ico' if IS_WINDOWS else None,
 )
 
 coll = COLLECT(
@@ -70,7 +72,7 @@ if IS_MAC:
     app = BUNDLE(
         coll,
         name='CVBuilder.app',
-        icon=None,  # set to 'CVBuilder.icns' to use a custom icon
+        icon='assets/CVBuilder.icns',
         bundle_identifier='com.cvbuilder.app',
         info_plist={
             'CFBundleDisplayName': 'CV Builder',

@@ -1,0 +1,24 @@
+[package]
+name = "cv-builder"
+version = "2.0.0-dev"
+description = "CV Builder: tailored CVs and cover letters"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+
+# Windows 11 Snap Layouts on our own maximise button (the window has no system title bar).
+[target.'cfg(windows)'.dependencies]
+tauri-plugin-snap-layout = "=1.0.9"

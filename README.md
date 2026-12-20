@@ -73,6 +73,7 @@ A tiny app that assembles a tailored CV (and optional cover letter) from LaTeX t
 ## Folder layout
 
 ```
+assets/               # app icon (.ico, .icns, .png); sources in assets/icon-src/, packed by scripts/make_icon.py
 base/
   cv.tex              # main CV template (contains the markers below)
   cover_letter.tex    # cover letter template (contains “% PASTE HERE”)
@@ -213,6 +214,25 @@ The job description is saved with the application (`job-description.txt` in its 
 
 ---
 
+## The new window (in progress)
+
+Version 2 replaces the Tkinter window with a Tauri (Rust) window and an HTML interface in `app/`.
+The Python code stays and runs as a hidden helper (`src/bridge.py`) that the window talks to.
+So far it has the first-run Setup: import an existing CV (PDF or Word), check what Claude read
+beside the original, add more material, and pick a template. Material is saved to `material.json`
+in the data folder.
+
+- **Try it in a browser:** `python -m src.devserver`, then open http://127.0.0.1:5180/.
+  Add `?demo=review` (or `import`, `import-chat`, `more`, `template`, `done`) to see a step with sample data.
+- **Run the window:** install Rust and, on Windows, MinGW (WinLibs) or the Visual Studio C++ tools. Then:
+  ```
+  cd app/src-tauri
+  set CVB_PYTHON=<path to the Python with requirements.txt installed>
+  set CVB_ROOT=<path to this folder>
+  cargo run
+  ```
+- `tests/fixtures/sample-cv-nurse.pdf` is a fictional CV for tests and demos (`scripts/make_sample_cv.py`).
+
 ## Installing (no Python or LaTeX needed)
 
 Download the latest release from the repository's **Releases** page:
@@ -264,7 +284,7 @@ pip install -r requirements-build.txt
 
 Output: `dist/CVBuilder.app` and `dist/CVBuilder-1.0.0-<arch>.dmg`. The app runs on the CPU type of the Mac that built it.
 
-Both scripts download Tectonic (checked against its published SHA-256) before building. The build config is `app.spec`; the Windows installer script is `installer/windows/CVBuilder.iss`. For a custom Mac icon, add `CVBuilder.icns` and set `icon='CVBuilder.icns'` in the `BUNDLE` section of `app.spec`.
+Both scripts download Tectonic (checked against its published SHA-256) before building. The build config is `app.spec`; the Windows installer script is `installer/windows/CVBuilder.iss`. The app icon lives in `assets/` (`.ico` for Windows, `.icns` for Mac, PNGs for the window). It is drawn in HTML in `assets/icon-src/` (a white CV page with a turned-down corner on the app's purple), rendered to PNG in a browser, then packed into every size by `python scripts/make_icon.py` (see the notes at the top of that script).
 
 ---
 

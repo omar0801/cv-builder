@@ -1,0 +1,19 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "CV Builder",
+        "width": 1360,
+        "height": 880,
+        "minWidth": 960,
+        "minHeight": 640,
+        "center": true,
+        "dragDropEnabled": false,
+        "backgroundColor": "#F6F8FA",
+        "decorations": false,
+        "shadow": true
+      }
+    ]
+  }
+}

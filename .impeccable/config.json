@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-20T20:30:27.127Z",
+        "reason": "Same as Inter: chosen in the direction contract"
+      }
+    ]
+  }
+}

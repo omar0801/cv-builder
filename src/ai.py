@@ -305,20 +305,28 @@ def suggest(company: str, role: str, job_text: str, projects: list[dict],
     if model not in MODELS:
         model = DEFAULT_MODEL
 
+    response = _parse(client, api_key, model=model, max_tokens=16000, system=SYSTEM_PROMPT,
+                      messages=[{"role": "user", "content": build_user_message(company, role, job_text, projects)}],
+                      output_format=Suggestion)
+    if response.stop_reason == "max_tokens":
+        raise AIError("Claude's answer was cut off. Try again, or shorten the job description.")
+    out = response.parsed_output
+    if out is None:
+        raise AIError("Claude's answer could not be read. Try again.")
+    return _to_result(out, projects, warnings)
+
+
+def _parse(client, api_key, **request):
+    """Run one structured-output request, turning every API failure into a plain AIError."""
     import anthropic
     if client is None:
         key = api_key if api_key is not None else get_api_key()
         if not key:
             raise AIError("No Claude API key yet. Add one in Settings, Claude API key.")
         client = anthropic.Anthropic(api_key=key, timeout=REQUEST_TIMEOUT)
-
     try:
         response = client.beta.messages.parse(
-            model=model,
-            max_tokens=16000,
-            system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": build_user_message(company, role, job_text, projects)}],
-            output_format=Suggestion,
+            **request,
             output_config={"effort": "medium"},
             # If a safety classifier declines, the API retries on a fallback model.
             betas=["server-side-fallback-2026-07-01"],
@@ -341,12 +349,103 @@ def suggest(company: str, role: str, job_text: str, projects: list[dict],
         raise AIError("Claude took too long to answer. Try again.")
     except anthropic.APIConnectionError:
         raise AIError("Could not reach Claude. Check your internet connection.")
-
     if response.stop_reason == "refusal":
-        raise AIError("Claude declined this request. Try editing the job description.")
+        raise AIError("Claude declined this request. Try again, or edit the text you gave it.")
+    return response
+
+
+# ---- reading an existing CV into the material library -----------------------
+
+IMPORT_PROMPT = """You turn the text of a job seeker's existing CV into structured fields they will review.
+Rules:
+- Copy facts only from the CV text. Never invent, guess or improve anything: no new numbers, dates, employers, skills or achievements.
+- Keep the person's own wording for achievements, lightly tidied (one achievement per item, no bullet symbols).
+- Any role or industry: nurse, teacher, engineer, retail and so on.
+- Dates as written, shortened to "Mon YYYY" or "YYYY" when clear; use "now" for current roles.
+- When something is unreadable, cut off or ambiguous (a missing end date, garbled text, two possible employers), leave that field empty and add a flag saying what to check, in plain British English, under 15 words.
+- Put anything that is not work, education, projects or volunteering into skills, certifications or languages, or leave it out."""
+
+
+class Details(BaseModel):
+    name: str = ""
+    email: str = ""
+    phone: str = ""
+    location: str = ""
+    links: list[str] = Field(default_factory=list)
+
+
+class Entry(BaseModel):
+    title: str = Field(description="Job title, degree, or project or volunteering role")
+    organisation: str = Field(default="", description="Employer, school or organisation")
+    location: str = ""
+    start: str = ""
+    end: str = ""
+    achievements: list[str] = Field(default_factory=list, description="For education: grade, modules or awards")
+
+
+class Flag(BaseModel):
+    where: str = Field(description="What it is about, e.g. 'Healthcare Assistant, end date'")
+    message: str
+
+
+class ImportedCV(BaseModel):
+    details: Details
+    experience: list[Entry] = Field(default_factory=list)
+    education: list[Entry] = Field(default_factory=list)
+    projects: list[Entry] = Field(default_factory=list)
+    volunteering: list[Entry] = Field(default_factory=list)
+    skills: list[str] = Field(default_factory=list)
+    certifications: list[str] = Field(default_factory=list)
+    languages: list[str] = Field(default_factory=list)
+    flags: list[Flag] = Field(default_factory=list)
+
+
+def _cv_message(cv_text: str) -> str:
+    return f"<cv>\n{cv_text}\n</cv>\n\nRead this CV into the fields."
+
+
+def import_cv(cv_text: str, api_key: str | None = None, model: str = DEFAULT_MODEL, client=None) -> dict:
+    """Ask Claude to read CV text into material fields. Returns a plain dict. Raises AIError."""
+    if model not in MODELS:
+        model = DEFAULT_MODEL
+    response = _parse(client, api_key, model=model, max_tokens=16000, system=IMPORT_PROMPT,
+                      messages=[{"role": "user", "content": _cv_message(cv_text)}],
+                      output_format=ImportedCV)
     if response.stop_reason == "max_tokens":
-        raise AIError("Claude's answer was cut off. Try again, or shorten the job description.")
-    out = response.parsed_output
-    if out is None:
+        raise AIError("Your CV is too long to read in one go. Remove older roles and try again.")
+    if response.parsed_output is None:
         raise AIError("Claude's answer could not be read. Try again.")
-    return _to_result(out, projects, warnings)
+    return response.parsed_output.model_dump()
+
+
+IMPORT_CHAT_FORMAT = """Reply with only a JSON object in a ```json code block, with exactly these keys:
+{"details": {"name": "", "email": "", "phone": "", "location": "", "links": []},
+ "experience": [{"title": "", "organisation": "", "location": "", "start": "", "end": "", "achievements": []}],
+ "education": [], "projects": [], "volunteering": [],
+ "skills": [], "certifications": [], "languages": [],
+ "flags": [{"where": "", "message": ""}]}
+education, projects and volunteering use the same item shape as experience."""
+
+
+def import_chat_prompt(cv_text: str) -> str:
+    """A prompt to paste into any Claude chat, for people without an API key."""
+    return f"{IMPORT_PROMPT}\n\n{IMPORT_CHAT_FORMAT}\n\n{_cv_message(cv_text)}"
+
+
+def parse_import_reply(reply: str) -> dict:
+    """Read the JSON a Claude chat sent back for import_chat_prompt(). Raises AIError."""
+    text = reply.strip()
+    m = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.S)
+    if m:
+        text = m.group(1)
+    else:
+        start, end = text.find("{"), text.rfind("}")
+        if start == -1 or end <= start:
+            raise AIError("This is not Claude's reply. In the Claude chat, copy the whole answer "
+                          "(the copy button under it), then paste it again.")
+        text = text[start:end + 1]
+    try:
+        return ImportedCV.model_validate(json.loads(text)).model_dump()
+    except (ValueError, TypeError) as e:
+        raise AIError("Claude's reply is not in the expected format. Ask it to "
+                      "\"reply with only the JSON code block\", copy that, and try again.") from e

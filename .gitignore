@@ -16,3 +16,7 @@ venv
 .gitignore
 settings.json
 vendor/
+app/src-tauri/target/
+app/src-tauri/gen/
+material.json
+imports/
