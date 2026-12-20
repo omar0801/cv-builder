@@ -1,12 +1,14 @@
 # Builds the Windows installer and the macOS disk images, and publishes them as a
 # GitHub Release when a version tag is pushed:
 #   git tag v1.0.0 && git push origin v1.0.0
-# "Run workflow" on the Actions tab builds everything without publishing (for testing).
+# Pull requests, and "Run workflow" on the Actions tab, build and test everything
+# without publishing.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
