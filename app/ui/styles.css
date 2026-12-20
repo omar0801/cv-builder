@@ -160,11 +160,6 @@ button { cursor: pointer; }
 .bar .right { display: flex; gap: 8px; margin-left: auto; }
 
 /* ---- template ---- */
-.tpl { display: grid; grid-template-columns: 180px 1fr; gap: 20px; align-items: start; }
-.tpl .sheet { aspect-ratio: 1 / 1.414; background: #fff; box-shadow: 0 0 0 1px var(--line), 0 2px 8px rgba(60, 66, 87, .1); border-radius: 3px; padding: 16px 14px; display: flex; flex-direction: column; gap: 5px; }
-.tpl .sheet i { display: block; height: 4px; border-radius: 2px; background: #D5DBE3; }
-.tpl .sheet i.h { height: 8px; width: 55%; background: var(--ink); margin-bottom: 4px; }
-.tpl .sheet i.s { height: 3px; width: 30%; background: var(--ink-3); margin-top: 6px; }
 .checks { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; font-size: 13.5px; color: var(--ink-3); }
 
 /* ---- done ---- */
@@ -195,9 +190,11 @@ button { cursor: pointer; }
 .btn.text-del:hover { background: var(--bad-tint); color: var(--bad-ink); }
 .btn.quiet.subtle { color: var(--ink-4); }
 .btn.quiet.subtle:hover { background: var(--bad-tint); color: var(--bad-ink); }
-.tpl-card { padding: 20px 22px; }
-.tpl-name { display: flex; gap: 10px; align-items: center; }
-.tpl-name b { font-size: 15px; }
+.credits { font-size: 12.5px; margin: 0; }
+.wrap.tpl-wrap { grid-template-columns: minmax(0, 400px) minmax(0, 1fr); }
+.tpl-list { display: flex; flex-direction: column; gap: 10px; }
+.tpl-prev { max-height: calc(100vh - 72px - 64px); }
+.tpl-prev .pages img { max-width: 640px; }
 .checks { margin-top: 14px; }
 
 /* ---- app shell ---- */

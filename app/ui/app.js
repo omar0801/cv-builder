@@ -1,13 +1,13 @@
 "use strict";
 /* CV Builder window.
    Two modes: "setup" (first run: Import, Review, Add more, Template) and "app" (sidebar with
-   New application, Applications and My material). The Python helper does the work through api(). */
+   New application, Applications and My material). The Rust back end (src-tauri/src) does the work through api(). */
 
 // ---- bridge -----------------------------------------------------------------
 async function api(cmd, args = {}) {
   let res;
   if (window.__TAURI__) {
-    res = await window.__TAURI__.core.invoke("py", { cmd, args });
+    res = await window.__TAURI__.core.invoke("call", { cmd, args });
   } else {
     const r = await fetch("/api", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cmd, args }) });
     res = await r.json();
@@ -205,23 +205,36 @@ const SETUP = {
   },
 
   template() {
-    return `<div class="wrap single">
+    const list = S.status?.templates || [];
+    const cur = S.template || S.status?.template || "classic";
+    const tab = S.tplTab || "cv";
+    const name = list.find((t) => t.id === cur)?.name || "";
+    return `<div class="wrap tpl-wrap">
       <div class="col">
         <div class="intro"><h2>Choose how your CV looks</h2>
-          <p>Every template is built to be read by applicant tracking systems (ATS), the software many employers use to scan CVs before a person sees them.</p></div>
+          <p>Your cover letter uses the same look. You can change it for any application on the Documents screen.</p></div>
         ${errorNote()}
-        <label class="card choice tpl-card"><input type="radio" name="tpl" checked class="sr">
-          <div class="tpl">
-            <div class="sheet" aria-hidden="true"><i class="h"></i><i style="width:70%"></i><i class="s"></i><i></i><i></i><i style="width:80%"></i><i class="s"></i><i></i><i style="width:60%"></i><i class="s"></i><i style="width:90%"></i></div>
-            <div><div class="tpl-name"><b>Classic</b><span class="badge">Selected</span></div><small>One column, clear headings, typeset to print well. Suits every role.</small>
-              <ul class="checks">
-                <li>One column, no tables or text boxes</li><li>Standard headings ATS look for</li>
-                <li>Text copies out exactly as written</li><li>Fits on one or two pages</li>
-              </ul></div>
-          </div></label>
-        <p class="muted" style="margin:0">More templates are coming. You can switch template at any time and your material stays the same.</p>
+        <div class="tpl-list" role="radiogroup" aria-label="CV template">
+          ${list.map((t) => `<label class="choice"><input type="radio" name="tpl" value="${esc(t.id)}" ${t.id === cur ? "checked" : ""}>
+            <span><b>${esc(t.name)}</b><small>${esc(t.blurb)}</small></span></label>`).join("")}
+        </div>
+        <section class="card">
+          <header><h3>Every template is built for ATS</h3></header>
+          <ul class="facts">
+            <li>One column, no tables or text boxes</li><li>Standard headings ATS look for</li>
+            <li>Text copies out exactly as written</li><li>Fits on one or two pages</li>
+          </ul>
+        </section>
+        <p class="muted credits">${list.map((t) => `${esc(t.name)}: ${esc(t.credit)}`).join(" ")}</p>
         ${navBar("more", "Back", "finish", "Finish setup")}
       </div>
+      <aside class="aside"><section class="prev big tpl-prev">
+        <header><div class="seg" role="tablist">
+          <button role="tab" aria-selected="${tab === "cv"}" class="${tab === "cv" ? "on" : ""}" data-act="tpl-tab" data-to="cv">CV</button>
+          <button role="tab" aria-selected="${tab === "letter"}" class="${tab === "letter" ? "on" : ""}" data-act="tpl-tab" data-to="letter">Cover letter</button></div>
+          <span class="muted">${esc(name)}, with sample details</span></header>
+        <div class="pages"><img alt="${esc(name)} ${tab === "cv" ? "CV" : "cover letter"} with sample details" src="tpl/${esc(cur)}-${tab}.png"></div>
+      </section></aside>
     </div>`;
   },
 
@@ -502,6 +515,12 @@ const APP = {
           </div>
         </section>
         <section class="card">
+          <header><h3>Template</h3></header>
+          <label class="field"><span class="sr">Template</span>
+            <select class="input" data-act-change="doc-tpl">${(S.status?.templates || []).map((t) => `<option value="${esc(t.id)}" ${t.id === (A.template || S.status.template) ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>
+          <p class="muted" style="margin:0">Changing it makes this CV and cover letter again.</p>
+        </section>
+        <section class="card">
           <header><h3>ATS check</h3><span class="muted">How a machine reads your CV</span></header>
           <ul class="ats">${ats.checks.map((c) => `<li><span class="pill ${c.ok ? "ok" : "part"}">${c.ok ? "Pass" : "Check"}</span><div><b>${esc(c.label)}</b>${c.detail ? `<small>${esc(c.detail)}</small>` : ""}</div></li>`).join("")}</ul>
         </section>
@@ -552,7 +571,10 @@ function accept(material) {
 function setupGo(step) {
   if (step === "finish") return run("Saving your material", async () => {
     const out = await api("save_material", { material: S.material });
-    S.material = out.material; S.counts = out.counts; S.step = "done";
+    S.material = out.material; S.counts = out.counts;
+    const tpl = S.template || S.status?.template;
+    if (tpl && S.status) S.status.template = (await api("save_template", { template: tpl })).template;
+    S.step = "done";
   });
   S.step = step; S.error = null; render(); $("#main").scrollTop = 0;
   say(`Step: ${SETUP_STEPS.find(([k]) => k === step)?.[1] || "Done"}`);
@@ -654,20 +676,22 @@ const ACTIONS = {
   build: () => {
     if (!S.A.company.trim()) { S.error = "Add the company name on the Job step first."; render(); return; }
     return run("Typesetting your CV and cover letter", async () => {
-      const out = await api("build_documents", { ...appArgs(), job_link: S.A.link, tailored: S.A.t, folder: S.A.folder, created: S.A.created });
+      const out = await api("build_documents", { ...appArgs(), job_link: S.A.link, tailored: S.A.t, folder: S.A.folder, created: S.A.created,
+                                                   template: S.A.template || S.status?.template });
       Object.assign(S.A, { folder: out.folder, files: out.files, ats: out.ats, pages: out.pages, created: out.created, tab: "cv" });
       await refreshApps();
       appStep("docs");
     });
   },
   tab: (el) => { S.A.tab = el.dataset.to; render(); },
+  "tpl-tab": (el) => { S.tplTab = el.dataset.to; render(`[data-act=tpl-tab][data-to=${el.dataset.to}]`); },
   "open-file": (el) => { if (el.dataset.path) api("open_path", { path: el.dataset.path }).catch((e) => toast(e.message)); },
   "open-app": (el) => run("Opening the application", async () => {
     const rec = await api("load_application", { folder: el.dataset.folder });
     S.screen = "new";
     if (rec.version === 2 && rec.tailored) {
       S.A = { ...newApp(), company: rec.company, role: rec.role, link: rec.job_link || "", job: rec.job_description || "", t: rec.tailored,
-              folder: rec.folder, files: rec.files, ats: rec.ats, pages: rec.pages, created: rec.created, step: "docs" };
+              folder: rec.folder, files: rec.files, ats: rec.ats, pages: rec.pages, created: rec.created, template: rec.template || "classic", step: "docs" };
     } else {
       S.A = { ...newApp(), company: rec.company || "", role: rec.role || "", link: rec.job_link || "", job: rec.job_description || "" };
       toast("Made with the old version: match it again to make new documents.");
@@ -699,6 +723,8 @@ document.addEventListener("input", (ev) => {
 });
 document.addEventListener("change", (ev) => {
   const el = ev.target;
+  if (el.name === "tpl") { S.template = el.value; render(`input[name=tpl][value="${el.value}"]`); }
+  if (el.dataset.actChange === "doc-tpl") { S.A.template = el.value; return ACTIONS.build(); }
   if (el.name === "route") { (S.mode === "setup" ? S : S.A).route = el.value; S.route = el.value; S.error = null; render(); }
   if (el.id === "fileInput") loadFile(el.files[0]);
   const act = el.dataset.actChange;

@@ -217,20 +217,31 @@ The job description is saved with the application (`job-description.txt` in its 
 ## The new window (in progress)
 
 Version 2 replaces the Tkinter window with a Tauri (Rust) window and an HTML interface in `app/`.
-The Python code stays and runs as a hidden helper (`src/bridge.py`) that the window talks to.
-So far it has the first-run Setup: import an existing CV (PDF or Word), check what Claude read
-beside the original, add more material, and pick a template. Material is saved to `material.json`
-in the data folder.
+Everything runs in Rust (`app/src-tauri/src`), with no Python: reading CVs (PDFium for PDFs),
+Claude (the official `anthropic` Rust SDK), writing the LaTeX, typesetting with the bundled Tectonic,
+the ATS check and the application history. It uses the same data folder (`Documents/CVBuilder`) and
+the same saved API key as the earlier version, so nothing needs setting up again.
 
-- **Try it in a browser:** `python -m src.devserver`, then open http://127.0.0.1:5180/.
-  Add `?demo=review` (or `import`, `import-chat`, `more`, `template`, `done`) to see a step with sample data.
+The window has the first-run Setup (import a CV, check what Claude read beside the original, add more
+material, pick a template), then New application (job, match, documents), Applications and My material.
+
+- **Engines for development:** `python scripts/fetch_tectonic.py` and `python scripts/fetch_pdfium.py`
+  put Tectonic and PDFium in `vendor/` (each checked against its published SHA-256).
+- **Try it in a browser:** `cd app/src-tauri && cargo run --bin devserver`, then open http://127.0.0.1:5180/.
+  Add `?demo=review` (or `import`, `import-chat`, `more`, `template`, `done`, `job`, `match`, `docs`,
+  `history`, `material`) to see a step with sample data.
 - **Run the window:** install Rust and, on Windows, MinGW (WinLibs) or the Visual Studio C++ tools. Then:
   ```
   cd app/src-tauri
-  set CVB_PYTHON=<path to the Python with requirements.txt installed>
   set CVB_ROOT=<path to this folder>
   cargo run
   ```
+  With `CVB_ROOT` set, data is kept in this folder (gitignored) instead of `Documents/CVBuilder`.
+- **Tests:** `cargo test` in `app/src-tauri`. With `CVB_ROOT` set, `tests/end_to_end.rs` also reads the
+  sample PDF and typesets a real CV and cover letter (in a temporary folder).
+- **CV templates** (Classic, Clean, Banking, Modern, Formal) live in `app/src-tauri/src/compose.rs`.
+  `tests/templates.rs` typesets each one and runs the ATS check. To remake the pictures the Setup step
+  shows, run it with `CVB_THUMBS` set to a folder, then copy the PNGs into `app/ui/tpl/`.
 - `tests/fixtures/sample-cv-nurse.pdf` is a fictional CV for tests and demos (`scripts/make_sample_cv.py`).
 
 ## Installing (no Python or LaTeX needed)

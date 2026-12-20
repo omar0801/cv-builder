@@ -1,0 +1,73 @@
+//! Every CV template, typeset for real with the sample material (Priya Shah, made up), must pass
+//! the ATS check and fit on one page. Needs CVB_ROOT (for Tectonic and PDFium); skips without it.
+//! With CVB_PREVIEWS=<folder> it also writes page pictures and index.html there, to compare them.
+
+use serde_json::Value;
+
+use cv_builder::{compose, demo, latex, paths, pdf, tailor};
+
+#[test]
+fn every_template_typesets_and_passes_ats() {
+    if paths::dev_root().is_none() {
+        eprintln!("CVB_ROOT is not set: skipping");
+        return;
+    }
+    let m = demo::sample();
+    let t = tailor::resolve(&demo::sample_reply(), &m);
+    let skills: Vec<String> = t["skills"].as_array().unwrap().iter().filter_map(Value::as_str).map(String::from).collect();
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+    let previews = std::env::var_os("CVB_PREVIEWS").map(std::path::PathBuf::from);
+    // CVB_THUMBS=<folder>: page pictures of each CV and letter for the app's template picker (app/ui/tpl/).
+    let thumbs = std::env::var_os("CVB_THUMBS").map(std::path::PathBuf::from);
+    let tmp = tempfile::tempdir().unwrap();
+    let mut cards = String::new();
+    for tpl in &compose::TEMPLATES {
+        let dir = tmp.path().join(tpl.id);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cv = dir.join("cv.tex");
+        let letter = dir.join("letter.tex");
+        std::fs::write(&cv, compose::cv_tex(&m, &t["selection"], t["summary"].as_str().unwrap(), &skills, tpl)).unwrap();
+        std::fs::write(&letter, compose::letter_tex(&m, t["cover_letter"].as_str().unwrap(), "Kestrel Valley Hospital", today, tpl)).unwrap();
+        let cv_pdf = latex::compile(&cv).unwrap_or_else(|e| panic!("{} CV: {e}", tpl.id));
+        let letter_pdf = latex::compile(&letter).unwrap_or_else(|e| panic!("{} letter: {e}", tpl.id));
+        let ats = compose::ats_check(&cv_pdf, &m, &t["requirements"]).unwrap();
+        let failed: Vec<&Value> = ats["checks"].as_array().unwrap().iter().filter(|c| c["ok"] != true).collect();
+        assert!(failed.is_empty(), "{} fails the ATS check: {failed:?}", tpl.id);
+        assert_eq!(pdf::text(&letter_pdf).unwrap().1, 1, "{} letter fits on one page", tpl.id);
+        println!("{}: ok, {} words read back", tpl.id, ats["words"]);
+        if let Some(out) = &thumbs {
+            std::fs::create_dir_all(out).unwrap();
+            for (kind, p) in [("cv", &cv_pdf), ("letter", &letter_pdf)] {
+                std::fs::write(out.join(format!("{}-{kind}.png", tpl.id)), &pdf::render_pages(p, 1100, 1).unwrap()[0]).unwrap();
+            }
+        }
+        if let Some(out) = &previews {
+            std::fs::create_dir_all(out).unwrap();
+            let mut imgs = String::new();
+            for (kind, p) in [("CV", &cv_pdf), ("Cover letter", &letter_pdf)] {
+                let png = &pdf::render_pages(p, 1240, 1).unwrap()[0];
+                let file = format!("{}-{}.png", tpl.id, if kind == "CV" { "cv" } else { "letter" });
+                std::fs::write(out.join(&file), png).unwrap();
+                imgs.push_str(&format!("<figure><a href=\"{file}\"><img src=\"{file}\" alt=\"{} {kind}\"></a><figcaption>{kind}</figcaption></figure>", tpl.name));
+            }
+            cards.push_str(&format!(
+                "<section><header><h2>{}</h2><p>{}</p><p class=\"credit\">{}</p><p class=\"ats\">ATS check: all {} passed</p></header><div class=\"pages\">{imgs}</div></section>",
+                tpl.name, tpl.blurb, tpl.credit, ats["checks"].as_array().unwrap().len()
+            ));
+        }
+    }
+    if let Some(out) = &previews {
+        let html = format!(r#"<!doctype html><html lang="en"><meta charset="utf-8"><title>CV Builder templates</title>
+<style>
+body{{font:15px/1.5 "Segoe UI",system-ui,sans-serif;margin:0;background:#f6f8fa;color:#1b2430}}
+main{{max-width:1500px;margin:0 auto;padding:32px}}
+h1{{font-size:26px;margin:0 0 4px}} .lead{{color:#5b6675;margin:0 0 28px}}
+section{{background:#fff;border:1px solid #e3e8ef;border-radius:12px;padding:24px;margin-bottom:28px;display:grid;grid-template-columns:280px 1fr;gap:28px}}
+h2{{margin:0 0 6px;font-size:22px}} header p{{margin:0 0 10px}} .credit{{color:#5b6675;font-size:13px}} .ats{{color:#1a7f4b;font-weight:600;font-size:13px}}
+.pages{{display:grid;grid-template-columns:1fr 1fr;gap:20px}} figure{{margin:0}} img{{width:100%;border:1px solid #d5dbe3;box-shadow:0 2px 10px rgba(0,0,0,.06);display:block}}
+figcaption{{color:#5b6675;font-size:13px;margin-top:6px}}
+</style><main><h1>CV templates</h1><p class="lead">The same sample CV (Priya Shah, made up) and cover letter in each template. Every one is a single column and passes the app's ATS check. Click a page to see it full size.</p>{cards}</main></html>"#);
+        std::fs::write(out.join("index.html"), html).unwrap();
+        println!("previews: {}", out.join("index.html").display());
+    }
+}
