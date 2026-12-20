@@ -35,20 +35,36 @@ A tiny app that assembles a tailored CV (and optional cover letter) from LaTeX t
    pip install -r requirements.txt
    ```
 
-   > The provided `requirements.txt` includes optional preview/drag‑and‑drop packages. If you prefer a minimal setup, remove `pymupdf`, `pillow`, or `tkinterdnd2`.
+   > `requirements.txt` includes the optional preview and drag-and-drop packages. If you prefer a minimal setup, remove `PyMuPDF`, `pillow` or `tkinterdnd2`. Build tools (PyInstaller) are in `requirements-build.txt`.
 
-5. **Set your name once**
-
-   * Open the script (e.g. `src/app.py`).
-   * At the very top, set:
-
-     ```python
-     CANDIDATE_NAME = "Your Name"
-     ```
-
-6. **Run the app**
+5. **Run the app**
 
    ```bat
+   python -m src.app
+   ```
+
+   On first launch the app asks for your name (used on the CV, the cover letter and the file names). Change it later in **Settings, Your name**. It is stored in `settings.json`, which git ignores.
+
+---
+
+## Quick start (macOS)
+
+1. **Install Python 3.10+** from [python.org](https://www.python.org/downloads/macos/). Its installer includes a working Tk; Apple's system Python and Homebrew Python without `python-tk` often do not.
+
+2. **Install a TeX distribution with `pdflatex`**: [MacTeX](https://tug.org/mactex/) (full, about 5 GB) or BasicTeX (`brew install --cask basictex`, small; add missing packages with `sudo tlmgr install <name>`). Open a new Terminal and check:
+   ```bash
+   which pdflatex   # /Library/TeX/texbin/pdflatex
+   ```
+
+3. **Create a virtual environment and install dependencies**
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
+   pip install -r requirements.txt
+   ```
+
+4. **Run the app** (it asks for your name on first launch):
+   ```bash
    python -m src.app
    ```
 
@@ -69,8 +85,15 @@ modules/
   projects/
     template_project.tex  # example project snippet (.tex)
 src/
-  app.py              # the GUI app (this repo’s main script)
+  app.py              # entry point (python -m src.app)
+  ui.py               # main window; ui_widgets.py, ui_dialogs.py hold its parts
+  jobs.py             # application folders, history, the build pipeline
+  latex.py            # escaping, template filling, pdflatex
+  paths.py            # where templates are read and output is written
+  settings.py         # settings.json (your name)
+tests/                # unit tests for the back end (no Tk or LaTeX needed)
 jobs/                 # auto-created per application (output)
+settings.json         # your settings (auto-created, not committed)
 ```
 
 ---
@@ -88,24 +111,30 @@ Your `base/cv.tex` **must** contain these exact comments so the app knows where 
 
 ## Using the app
 
-1. **Company**:  name of the company you’re applying to.
-2. **Role Title** : title of the job.
-3. **Job Link**: just saved into `job-notes.md` for your records.
-4. **Summary**: paste or type your tailored summary. Toggle *Insert raw LaTeX in summary* if you want to include LaTeX markup.
-5. **Projects**: select 1–4 relevant items from the list.
+The window has the form on the left (tabs **Application** and **History**) and the PDF preview on the right. Drag the divider between them to resize.
 
-**Options (checkboxes):**
-- **Compile CV to PDF** — builds the PDF with `pdflatex` (no Perl needed).
-- **Clean LaTeX junk files** — removes `.aux/.out/.toc/...` after compile.
-- **Include cover letter** — paste body text; the app fills and compiles `cover_letter.tex`.
+**Application tab**
 
-6. **Click Generate**.
+1. **Job**: company and role are required. The job link is optional; it is saved with the application and the posting page is downloaded if possible.
+2. **CV** (tick to include): your tailored summary, and the projects to include (click to select several). Tick *Summary is raw LaTeX* to insert LaTeX markup as is. *Compile CV to PDF* builds the PDF with `pdflatex`.
+3. **Cover letter** (tick to include): the letter body; the app fills `cover_letter.tex` and can compile it.
+4. **Clean up LaTeX temporary files** removes `.aux`, `.out` and similar files after compiling.
+5. Press **Generate**. Missing fields are highlighted in the form. The status line says what was created and where; on a LaTeX error, **Show LaTeX log** opens the log with the first error at the top.
+
+The form is kept after Generate, so you can fix a typo and generate again (each Generate makes a new folder). **New application** clears it.
+
+**History tab** lists past applications. **Open folder** opens one, **Load into form** fills every field from it, and **Duplicate as new** keeps the summary, projects and cover letter but clears the company, role and link, for a similar job. Applications made with older versions of the app can only be opened.
+
+**Help, How to use** has a short guide inside the app.
 
 ### Keyboard shortcuts
-- **Ctrl + Enter** — Generate
-- **Ctrl + Mouse Wheel** — Zoom preview in/out
-- **Shift + Mouse Wheel** — Horizontal scroll in preview
-- **Ctrl + 0** — Reset preview zoom
+On macOS use **Cmd** wherever **Ctrl** is listed below.
+
+- **Ctrl + Enter**: Generate (also from inside the text boxes)
+- **Tab / Shift + Tab**: move between fields, including out of the text boxes
+- **Ctrl + Mouse Wheel**: zoom the preview in or out
+- **Shift + Mouse Wheel**: scroll the preview sideways
+- **Ctrl + 0**: reset preview zoom
 
 **Output** (example):
 
@@ -116,6 +145,8 @@ jobs/<company>/<role>/
   Last_First_Cover_Letter.tex   # if selected
   Last_First_Cover_Letter.pdf   # if selected
   job-notes.md
+  application.json              # the form inputs, used by the History tab
+  job-posting.html              # if a job link was given and could be fetched
 ```
 
 ---
@@ -164,24 +195,78 @@ Edit the files in `modules/` to reflect your background:
 
 ---
 
-## Building a standalone `.exe` (Windows)
+## Installing (no Python or LaTeX needed)
 
-Set `CANDIDATE_NAME` and personalise `modules/*.tex` **before** building — those files get bundled into the executable.
+Download the latest release from the repository's **Releases** page:
+
+* **Windows:** `CVBuilder-Setup-<version>.exe`. Run it; it installs for your user account without an admin prompt and adds CV Builder to the Start menu.
+* **Mac:** the `.dmg` for your Mac (`arm64` for Apple chips such as M1 to M4, `x86_64` for Intel). Open it and drag CV Builder to Applications.
+
+The apps bundle the Tectonic LaTeX engine, so no MiKTeX or MacTeX is needed. The first PDF you build downloads about 40 MB of LaTeX files once (internet needed); later builds work offline.
+
+Your templates, projects, applications and settings live in **Documents/CVBuilder**. On first launch the app copies `base/` and `modules/` there; edit them in that folder. Uninstalling or updating the app never touches it.
+
+The apps are not code-signed yet: Windows may show "Windows protected your PC" (click **More info**, then **Run anyway**); on a Mac, right-click the app and choose **Open** the first time.
+
+---
+
+## LaTeX engines
+
+The app picks an engine in this order:
+
+1. **Tectonic bundled with the app**, or fetched into `vendor/tectonic/` when running from source (`python scripts/fetch_tectonic.py`).
+2. **`pdflatex`** on PATH (MiKTeX, MacTeX, TeX Live).
+3. **`tectonic`** on PATH.
+
+Set the environment variable `CVBUILDER_TEX_ENGINE=pdflatex` or `=tectonic` to force one.
+
+---
+
+## Building the installers yourself
+
+Personalise `modules/*.tex` first if you want them bundled as the starting templates. Your name is not bundled; the app asks for it on first launch.
+
+**Windows** (needs Inno Setup for the installer: `winget install JRSoftware.InnoSetup`):
 
 ```bat
 .venv\Scripts\activate
-pip install -r requirements.txt
-.\build.bat
+pip install -r requirements-build.txt
+.\build.bat 1.0.0
 ```
 
-> In PowerShell the leading `.\` is required; `cmd` accepts either.
+Output: `dist\CVBuilder\CVBuilder.exe` and `dist\CVBuilder-Setup-1.0.0.exe`. Without Inno Setup you get the app folder only.
 
-The result is `dist\CVBuilder\CVBuilder.exe`. Ship the whole `CVBuilder` folder, not just the `.exe` — the `_internal` folder beside it holds `base/`, `modules/`, and the Tk runtime.
+**Mac** (build on a Mac; PyInstaller cannot cross-compile):
 
-Notes:
+```bash
+source .venv/bin/activate
+pip install -r requirements-build.txt
+./build_mac.sh 1.0.0
+```
 
-* **MiKTeX is still required separately.** The app shells out to `pdflatex`, which cannot be bundled; the exe shows an error if it is not on `PATH`.
-* **Output location.** `jobs/` is created next to the `CVBuilder` folder (i.e. in `dist\`), not inside it.
-* **Adding projects after building.** `.tex` files dropped onto the running exe are copied into `_internal\modules\projects\` and persist across runs. Rebuilding replaces that folder, so keep your originals in the repo's `modules/projects/`.
-* The build runs from `app.spec`; edit that file to change the icon, name, or bundled data.
+Output: `dist/CVBuilder.app` and `dist/CVBuilder-1.0.0-<arch>.dmg`. The app runs on the CPU type of the Mac that built it.
 
+Both scripts download Tectonic (checked against its published SHA-256) before building. The build config is `app.spec`; the Windows installer script is `installer/windows/CVBuilder.iss`. For a custom Mac icon, add `CVBuilder.icns` and set `icon='CVBuilder.icns'` in the `BUNDLE` section of `app.spec`.
+
+---
+
+## Publishing a release (GitHub Actions)
+
+`.github/workflows/release.yml` runs the tests, then builds the Windows installer and both Mac disk images (Apple silicon and Intel) on GitHub's machines. Each build is checked before release: `scripts/smoke_test.py` makes a CV and cover letter with the bundled Tectonic, and the Mac builds are checked for the right chip type. To publish:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+The files appear on the Releases page a few minutes later. **Actions, Release, Run workflow** builds everything without publishing, for testing; the files are then under that run's artifacts.
+
+---
+
+## Running the tests
+
+The back end (template filling, escaping, folders, history, settings) has unit tests that need only Python, no Tk or LaTeX:
+
+```bash
+python -m unittest discover -s tests -v
+```
