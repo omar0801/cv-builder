@@ -1,0 +1,142 @@
+# Builds the Windows installer and the macOS disk images, and publishes them as a
+# GitHub Release when a version tag is pushed:
+#   git tag v1.0.0 && git push origin v1.0.0
+# Pull requests, and "Run workflow" on the Actions tab, build and test everything
+# without publishing.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0-dev"; fi
+          echo "CVB_VERSION=$v" >> "$GITHUB_ENV"
+      - name: Install build tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-build.txt
+      - name: Fetch Tectonic
+        run: python scripts/fetch_tectonic.py --target windows-x86_64
+      - name: Build app
+        run: pyinstaller --noconfirm app.spec
+      - name: Smoke test (bundled Tectonic makes both PDFs)
+        run: python scripts/smoke_test.py dist\CVBuilder\_internal\tectonic\tectonic.exe
+      - name: Self-test the built app (AI libraries, keychain, engine)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\CVBuilder\CVBuilder.exe -ArgumentList "--self-test" -Wait -PassThru
+          Get-Content self-test.txt
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and
+              -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc /Q "/DMyAppVersion=$env:CVB_VERSION" installer\windows\CVBuilder.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/CVBuilder-Setup-*.exe
+          if-no-files-found: error
+
+  macos:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15        # Apple silicon
+            arch: arm64
+          - runner: macos-15-intel  # Intel; GitHub supports it until autumn 2027
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0-dev"; fi
+          echo "CVB_VERSION=$v" >> "$GITHUB_ENV"
+      - name: Install build tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-build.txt
+      - name: Build app and disk image
+        run: ./build_mac.sh "$CVB_VERSION"
+      - name: Check the app is built for ${{ matrix.arch }}
+        run: |
+          for f in dist/CVBuilder.app/Contents/MacOS/CVBuilder dist/CVBuilder.app/Contents/Frameworks/tectonic/tectonic; do
+            archs="$(lipo -archs "$f")"; echo "$f: $archs"
+            [[ " $archs " == *" ${{ matrix.arch }} "* ]] || { echo "wrong architecture"; exit 1; }
+          done
+          ls dist/CVBuilder-*-${{ matrix.arch }}.dmg
+      - name: Smoke test (bundled Tectonic makes both PDFs)
+        run: python scripts/smoke_test.py dist/CVBuilder.app/Contents/Frameworks/tectonic/tectonic
+      - name: Self-test the built app (AI libraries, keychain, engine)
+        run: dist/CVBuilder.app/Contents/MacOS/CVBuilder --self-test
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-${{ matrix.runner }}
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  release:
+    needs: [windows, macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: out/*
+          generate_release_notes: true
+          body: |
+            **Windows:** download `CVBuilder-Setup-*.exe` and run it.
+            **Mac:** download the `.dmg` for your Mac (`arm64` for Apple chips such as M1 to M4, `x86_64` for Intel), open it and drag CV Builder to Applications.
+
+            The first PDF you build downloads about 40 MB of LaTeX files, so it needs internet once.
+            The apps are not code-signed yet: Windows may say "Windows protected your PC" (click More info, then Run anyway), and on a Mac right-click the app and choose Open the first time.

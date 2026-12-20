@@ -1,5 +1,21 @@
 # PyInstaller build spec. Build with: pyinstaller app.spec
+# Windows: dist/CVBuilder/CVBuilder.exe   macOS: dist/CVBuilder.app
+# Version: set CVB_VERSION (the release workflow passes the tag, e.g. 1.2.0).
+import os
+import sys
+from pathlib import Path
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
+
+IS_MAC = sys.platform == 'darwin'
+IS_WINDOWS = sys.platform == 'win32'
+VERSION = os.environ.get('CVB_VERSION', '0.0.0')
+# UPX breaks macOS signatures and makes antivirus flag Windows builds: never use it.
+USE_UPX = False
+
+# The Tectonic LaTeX engine, fetched by scripts/fetch_tectonic.py.
+TECTONIC = Path('vendor/tectonic') / ('tectonic.exe' if IS_WINDOWS else 'tectonic')
+if not TECTONIC.is_file():
+    sys.exit(f"{TECTONIC} is missing. Run: python scripts/fetch_tectonic.py")
 
 datas = [
     ('base', 'base'),
@@ -10,10 +26,11 @@ datas += collect_data_files('sv_ttk')
 # Optional per the README; these collect calls yield nothing if it is not installed.
 datas += collect_data_files('tkinterdnd2')
 binaries = collect_dynamic_libs('tkinterdnd2')
+binaries += [(str(TECTONIC), 'tectonic')]
 
 a = Analysis(
     ['src/app.py'],
-    pathex=[],
+    pathex=['.'],
     binaries=binaries,
     datas=datas,
     hiddenimports=[],
@@ -35,7 +52,7 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=USE_UPX,
     console=False,
 )
 
@@ -44,7 +61,24 @@ coll = COLLECT(
     a.binaries,
     a.datas,
     strip=False,
-    upx=True,
+    upx=USE_UPX,
     upx_exclude=[],
     name='CVBuilder',
 )
+
+if IS_MAC:
+    app = BUNDLE(
+        coll,
+        name='CVBuilder.app',
+        icon=None,  # set to 'CVBuilder.icns' to use a custom icon
+        bundle_identifier='com.cvbuilder.app',
+        info_plist={
+            'CFBundleDisplayName': 'CV Builder',
+            'CFBundleShortVersionString': VERSION,
+            'CFBundleVersion': VERSION,
+            'NSHighResolutionCapable': True,
+            'LSMinimumSystemVersion': '11.0',
+            'NSDocumentsFolderUsageDescription':
+                'CV Builder keeps your templates and generated CVs in Documents/CVBuilder.',
+        },
+    )
