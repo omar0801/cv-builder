@@ -134,6 +134,36 @@ class AITests(unittest.TestCase):
         text = ai.html_to_text(html)
         self.assertEqual(text, "Engineer\n\nBuild things & test\n\nPython")
 
+    def _fake_page(self, html):
+        resp = mock.MagicMock()
+        resp.__enter__.return_value = resp
+        resp.read.return_value = html.encode("utf-8")
+        resp.headers.get_content_charset.return_value = "utf-8"
+        return resp
+
+    def test_fetch_job_text_reads_a_real_posting(self):
+        html = "<html><body><h1>Data Engineer</h1><p>" + "Build pipelines with PySpark. " * 40 + "</p></body></html>"
+        with mock.patch("urllib.request.urlopen", return_value=self._fake_page(html)):
+            text = ai.fetch_job_text("https://example.com/job/1")
+        self.assertIn("Data Engineer", text)
+
+    def test_fetch_job_text_javascript_page(self):
+        html = "<html><body><div id='app'></div><noscript>Enable JavaScript</noscript></body></html>"
+        with mock.patch("urllib.request.urlopen", return_value=self._fake_page(html)):
+            with self.assertRaises(ai.AIError) as cm:
+                ai.fetch_job_text("https://example.com/job/1")
+        self.assertIn("JavaScript", str(cm.exception))
+
+    def test_fetch_job_text_blocked_and_bad_links(self):
+        from urllib.error import HTTPError
+        err = HTTPError("https://example.com", 403, "Forbidden", {}, None)
+        with mock.patch("urllib.request.urlopen", side_effect=err):
+            with self.assertRaises(ai.AIError) as cm:
+                ai.fetch_job_text("https://example.com/job/1")
+        self.assertIn("403", str(cm.exception))
+        with self.assertRaises(ai.AIError):
+            ai.fetch_job_text("file:///etc/passwd")
+
     def test_get_api_key_falls_back_to_env(self):
         with mock.patch("src.ai._keyring", return_value=None), \
                 mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": " sk-test "}):

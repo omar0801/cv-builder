@@ -217,6 +217,7 @@ class PreviewPanel:
     """PDF preview with a CV / Cover letter switch, Open PDF, zoom and scrolling."""
 
     MIN_ZOOM, MAX_ZOOM, ZOOM_STEP, DEFAULT_ZOOM = 0.5, 3.0, 0.1, 1.0
+    ZOOM_DELAY_MS = 80  # redraw once the wheel pauses, not on every tick
 
     def __init__(self, master):
         self.frame = ttk.Frame(master, padding=(12, 12, 12, 12))
@@ -224,7 +225,10 @@ class PreviewPanel:
         self.choice = tk.StringVar(value="cv")
         self.zoom = self.DEFAULT_ZOOM
         self._imgs = []
+        self._page_labels = []      # one tk.Label per rendered page, reused when zooming
         self._shown_path = None
+        self._pdf_cache = (None, None, None)  # (path, mtime, bytes): no reopening on every zoom
+        self._zoom_job = None
         bg = theme_background()
 
         header = ttk.Frame(self.frame)
@@ -294,10 +298,17 @@ class PreviewPanel:
                   justify="left").pack(side="top", anchor="w", padx=8, pady=8)
 
     def render(self) -> None:
+        if self._zoom_job is not None:
+            self.frame.after_cancel(self._zoom_job)
+            self._zoom_job = None
+        path = self.current_path()
+        if path and path == self._shown_path and self._page_labels:
+            self._rezoom(path)  # same document: swap images in place, no blank frame
+            return
         for w in self.inner.winfo_children():
             w.destroy()
         self._imgs.clear()
-        path = self.current_path()
+        self._page_labels.clear()
         new_doc = path != self._shown_path
         self._shown_path = path
         self.open_btn.state(["!disabled"] if path else ["disabled"])
@@ -323,26 +334,75 @@ class PreviewPanel:
             self.canvas.xview_moveto(0)
             self.canvas.yview_moveto(0)
 
+    def _open_pdf(self, path: str):
+        """Open the PDF from an in-memory copy (read once per file version).
+
+        Working from bytes keeps Windows from locking the file and avoids reading
+        the disk on every zoom step.
+        """
+        mtime = os.path.getmtime(path)
+        cached_path, cached_mtime, data = self._pdf_cache
+        if cached_path != path or cached_mtime != mtime:
+            with open(path, "rb") as f:
+                data = f.read()
+            self._pdf_cache = (path, mtime, data)
+        return fitz.open(stream=data, filetype="pdf")
+
+    def _page_images(self, doc) -> list:
+        mat = fitz.Matrix(self.zoom, self.zoom)
+        out = []
+        for page in doc:
+            pix = page.get_pixmap(matrix=mat, alpha=False)
+            out.append(ImageTk.PhotoImage(Image.frombytes("RGB", [pix.width, pix.height], pix.samples)))
+        return out
+
     def _render_pages(self, path: str) -> None:
         try:
-            doc = fitz.open(path)
+            doc = self._open_pdf(path)
         except Exception as e:
             self._message(f"Could not open the PDF: {e}")
             return
         try:
-            mat = fitz.Matrix(self.zoom, self.zoom)
             bg = theme_background()
-            for i, page in enumerate(doc):
-                pix = page.get_pixmap(matrix=mat, alpha=False)
-                img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-                tkimg = ImageTk.PhotoImage(img)
+            for i, tkimg in enumerate(self._page_images(doc)):
                 self._imgs.append(tkimg)
                 lbl = tk.Label(self.inner, image=tkimg, anchor="nw", borderwidth=0, background=bg)
                 lbl.pack(padx=8, pady=(8 if i == 0 else 0, 8), anchor="nw")
+                self._page_labels.append(lbl)
         except Exception as e:
             self._message(f"Could not render the PDF: {e}")
         finally:
-            doc.close()  # release the file so Windows does not keep it locked
+            doc.close()
+
+    def _rezoom(self, path: str) -> None:
+        """Re-render the shown document at the new zoom, keeping the view centred."""
+        (x0, x1), (y0, y1) = self.canvas.xview(), self.canvas.yview()
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        try:
+            doc = self._open_pdf(path)
+            try:
+                imgs = self._page_images(doc)
+            finally:
+                doc.close()
+        except Exception:
+            self._shown_path = None  # fall back to a full rebuild
+            self._page_labels.clear()
+            self.render()
+            return
+        if len(imgs) != len(self._page_labels):
+            self._shown_path = None
+            self._page_labels.clear()
+            self.render()
+            return
+        for lbl, tkimg in zip(self._page_labels, imgs):
+            lbl.configure(image=tkimg)
+        self._imgs = imgs  # keep references, or Tk drops the images
+        self.zoom_var.set(f"{round(self.zoom * 100)}%")
+        self.canvas.update_idletasks()
+        self._update_region()
+        (nx0, nx1), (ny0, ny1) = self.canvas.xview(), self.canvas.yview()
+        self.canvas.xview_moveto(max(0.0, cx - (nx1 - nx0) / 2))
+        self.canvas.yview_moveto(max(0.0, cy - (ny1 - ny0) / 2))
 
     # ----- input -----
 
@@ -354,7 +414,10 @@ class PreviewPanel:
         if zoom != self.zoom:
             self.zoom = zoom
             if self.current_path():
-                self.render()
+                self.zoom_var.set(f"{round(zoom * 100)}%")  # instant feedback while scrolling
+                if self._zoom_job is not None:
+                    self.frame.after_cancel(self._zoom_job)
+                self._zoom_job = self.frame.after(self.ZOOM_DELAY_MS, self.render)
 
     def reset_zoom(self) -> None:
         self.set_zoom(self.DEFAULT_ZOOM)

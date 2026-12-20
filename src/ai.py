@@ -125,20 +125,36 @@ def html_to_text(html: str) -> str:
     return "\n".join(out).strip()
 
 
+MIN_JOB_CHARS = 600  # less readable text than this means the page has no posting in it
+
+PASTE_HINT = "Open the link in your browser, copy the job description and paste it into the box."
+
+
 def fetch_job_text(url: str) -> str:
-    """Download a job posting and return its readable text ("" if it cannot be read)."""
+    """Download a job posting and return its readable text. Raises AIError saying why not."""
+    from urllib.error import HTTPError
     from urllib.parse import urlparse
     from urllib.request import Request, urlopen
     if urlparse(url.strip()).scheme.lower() not in ("http", "https"):
-        return ""
+        raise AIError("The job link must start with http:// or https://. " + PASTE_HINT)
     try:
         req = Request(url.strip(), headers={"User-Agent": "Mozilla/5.0"})
         with urlopen(req, timeout=15, context=jobs.https_context()) as resp:
             charset = resp.headers.get_content_charset() or "utf-8"
             html = resp.read().decode(charset, errors="replace")
+    except HTTPError as e:
+        if e.code in (401, 403, 429):
+            raise AIError(f"The job site refused the download (error {e.code}): it blocks apps "
+                          "or needs you to sign in. " + PASTE_HINT)
+        raise AIError(f"The job site returned an error ({e.code}). " + PASTE_HINT)
     except Exception:
-        return ""
-    return html_to_text(html)
+        raise AIError("Could not download the job page (no internet, or the site did not answer). "
+                      + PASTE_HINT)
+    text = html_to_text(html)
+    if len(text) < MIN_JOB_CHARS:
+        raise AIError("This job site loads its postings with JavaScript after the page opens, "
+                      "so the app only sees an empty page. " + PASTE_HINT)
+    return text
 
 
 # ---------- what the model sees ----------

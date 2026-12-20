@@ -287,6 +287,27 @@ class App:
                             "into any Claude chat, copy its reply, then press Paste reply.",
                   style="Hint.TLabel", wraplength=420, justify="left").grid(
             row=7, column=0, columnspan=2, sticky="w", pady=(ROW_GAP, 0))
+
+        # Why Claude picked what it picked; shown after a suggestion, hidden otherwise.
+        self.ai_panel = ttk.Frame(job)
+        self.ai_panel.grid(row=8, column=0, columnspan=2, sticky="we")
+        self.ai_panel.columnconfigure(0, weight=1)
+        ttk.Separator(self.ai_panel).grid(row=0, column=0, columnspan=2, sticky="we",
+                                          pady=(GROUP_GAP, ROW_GAP))
+        ttk.Label(self.ai_panel, text="Claude's suggestions", style="Heading.TLabel").grid(
+            row=1, column=0, sticky="w")
+        ttk.Button(self.ai_panel, text="Hide", command=self._hide_ai_panel).grid(row=1, column=1, sticky="e")
+        self.ai_reasons_var = tk.StringVar()
+        self.ai_reasons = ttk.Label(self.ai_panel, textvariable=self.ai_reasons_var,
+                                    justify="left", wraplength=420)
+        self.ai_reasons.grid(row=2, column=0, columnspan=2, sticky="we", pady=(ROW_GAP, 0))
+        self.ai_note_var = tk.StringVar()
+        self.ai_note = ttk.Label(self.ai_panel, textvariable=self.ai_note_var, style="StatusWarn.TLabel",
+                                 justify="left", wraplength=420)
+        self.ai_note.grid(row=3, column=0, columnspan=2, sticky="we", pady=(ROW_GAP, 0))
+        for lbl in (self.ai_reasons, self.ai_note):
+            lbl.bind("<Configure>", lambda e: e.widget.configure(wraplength=max(200, e.width - 4)))
+        self.ai_panel.grid_remove()
         self.company_var.trace_add("write", lambda *_: self._clear_invalid("company"))
         self.role_var.trace_add("write", lambda *_: self._clear_invalid("role"))
 
@@ -544,6 +565,7 @@ class App:
         self.role_var.set(req.role if keep_job else "")
         self.link_var.set(req.job_link if keep_job else "")
         self._set_text(self.desc_text, (req.job_description or "") if keep_job else "")
+        self._hide_ai_panel()
         self.make_cv_var.set(bool(req.make_cv))
         self._set_text(self.summary_text, req.summary or "")
         self.raw_summary_var.set(bool(req.raw_summary))
@@ -576,6 +598,7 @@ class App:
         self.role_var.set("")
         self.link_var.set("")
         self._set_text(self.desc_text, "")
+        self._hide_ai_panel()
         self.make_cv_var.set(True)
         self._set_text(self.summary_text, "")
         self.raw_summary_var.set(False)
@@ -988,9 +1011,7 @@ class App:
                 if not text:
                     from src import ai
                     events.put(("progress", "Reading the job link..."))
-                    fetched = text = ai.fetch_job_text(link)
-                    if not text:
-                        raise ai.AIError("Could not read the job link. Paste the job description instead.")
+                    fetched = text = ai.fetch_job_text(link)  # raises AIError saying why not
                 events.put(("progress", status))
                 kind, value = job(company, role, text, projects)
                 events.put((kind, (value, fetched)))
@@ -1079,12 +1100,25 @@ class App:
         self._clear_all_invalid()
 
         n = len(result.project_paths)
-        msg = (f"Claude picked {n} project{'s' if n != 1 else ''} and wrote the summary and cover letter. "
-               "Review and edit them, then press Generate.")
-        if result.reasons:
-            msg += " Why: " + " ".join(f"{name}: {why}" for name, why in result.reasons.items())
-        extra = " ".join(result.warnings + ([f"Note: {result.notes}"] if result.notes else []))
-        self.set_status(msg + (" " + extra if extra else ""), "warn" if extra else "info")
+        self._show_ai_panel(result)
+        self.set_status(f"Claude picked {n} project{'s' if n != 1 else ''} and wrote the summary and "
+                        "cover letter. Review and edit them, then press Generate.")
+
+    def _show_ai_panel(self, result):
+        reasons = "\n".join(f"\u2022 {name}: {why}" for name, why in result.reasons.items())
+        self.ai_reasons_var.set(reasons or "No projects matched this job.")
+        notes = result.warnings + ([result.notes] if result.notes else [])
+        self.ai_note_var.set("Check: " + " ".join(notes) if notes else "")
+        if notes:
+            self.ai_note.grid()
+        else:
+            self.ai_note.grid_remove()
+        self.ai_panel.grid()
+        self.scroller.refresh_later()
+
+    def _hide_ai_panel(self):
+        self.ai_panel.grid_remove()
+        self.scroller.refresh_later()
 
     # =========================
     # Build: worker thread -> queue -> Tk thread
