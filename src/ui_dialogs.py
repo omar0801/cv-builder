@@ -232,8 +232,8 @@ def show_help(root) -> None:
         ("Keyboard and mouse", (
             f"{MOD_LABEL}+{RETURN_LABEL}: Generate\n"
             "Tab and Shift+Tab: move between fields (also out of the text boxes)\n"
-            f"{MOD_LABEL}+mouse wheel over the preview: zoom\n"
-            f"{MOD_LABEL}+0: reset the preview zoom\n"
+            f"{MOD_LABEL}+mouse wheel over the preview, or {MOD_LABEL}+plus and {MOD_LABEL}+minus: zoom\n"
+            f"{MOD_LABEL}+0: reset the preview zoom to 100%; Fit width fills the preview\n"
             "Shift+mouse wheel over the preview: scroll sideways"
         )),
     ]

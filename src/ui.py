@@ -1243,6 +1243,10 @@ class App:
         for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
             root.bind_all(seq, self._on_wheel)
         root.bind_all(f"<{MOD_KEY}-Key-0>", lambda _e: self.preview.reset_zoom())
+        for seq in ("equal", "plus", "KP_Add"):
+            root.bind_all(f"<{MOD_KEY}-{seq}>", lambda _e: self.preview.zoom_in())
+        for seq in ("minus", "KP_Subtract"):
+            root.bind_all(f"<{MOD_KEY}-{seq}>", lambda _e: self.preview.zoom_out())
         root.bind_all("<FocusIn>", self._on_focus_in, add="+")
 
     def _on_wheel(self, event):

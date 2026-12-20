@@ -216,7 +216,8 @@ class ScrollableFrame(ttk.Frame):
 class PreviewPanel:
     """PDF preview with a CV / Cover letter switch, Open PDF, zoom and scrolling."""
 
-    MIN_ZOOM, MAX_ZOOM, ZOOM_STEP, DEFAULT_ZOOM = 0.5, 3.0, 0.1, 1.0
+    MIN_ZOOM, MAX_ZOOM, DEFAULT_ZOOM = 0.25, 4.0, 1.0
+    ZOOM_FACTOR = 1.25  # one wheel notch or button press: 25% bigger or smaller
     ZOOM_DELAY_MS = 80  # redraw once the wheel pauses, not on every tick
 
     def __init__(self, master):
@@ -229,6 +230,7 @@ class PreviewPanel:
         self._shown_path = None
         self._pdf_cache = (None, None, None)  # (path, mtime, bytes): no reopening on every zoom
         self._zoom_job = None
+        self._page_w = None         # first page width in points, for Fit width
         bg = theme_background()
 
         header = ttk.Frame(self.frame)
@@ -242,8 +244,15 @@ class PreviewPanel:
         self.rb_cover.pack(side="left", padx=(12, 0))
         self.open_btn = ttk.Button(header, text="Open PDF", command=self.open_current)
         self.open_btn.pack(side="right")
+        self.fit_btn = ttk.Button(header, text="Fit width", command=self.fit_width)
+        self.fit_btn.pack(side="right", padx=(0, 12))
+        self.zoom_in_btn = ttk.Button(header, text="+", width=3, command=self.zoom_in)
+        self.zoom_in_btn.pack(side="right", padx=(0, 8))
         self.zoom_var = tk.StringVar(value="")
-        ttk.Label(header, textvariable=self.zoom_var, style="Hint.TLabel").pack(side="right", padx=(0, 12))
+        ttk.Label(header, textvariable=self.zoom_var, style="Hint.TLabel", width=5,
+                  anchor="center").pack(side="right", padx=4)
+        self.zoom_out_btn = ttk.Button(header, text="\u2212", width=3, command=self.zoom_out)
+        self.zoom_out_btn.pack(side="right")
 
         outer = ttk.Frame(self.frame)
         outer.pack(side="top", fill="both", expand=True, pady=(8, 0))
@@ -311,7 +320,8 @@ class PreviewPanel:
         self._page_labels.clear()
         new_doc = path != self._shown_path
         self._shown_path = path
-        self.open_btn.state(["!disabled"] if path else ["disabled"])
+        for b in (self.open_btn, self.fit_btn, self.zoom_in_btn, self.zoom_out_btn):
+            b.state(["!disabled"] if path else ["disabled"])
         self.zoom_var.set(f"{round(self.zoom * 100)}%" if path else "")
 
         if not path:
@@ -364,6 +374,7 @@ class PreviewPanel:
             return
         try:
             bg = theme_background()
+            self._page_w = doc[0].rect.width if doc.page_count else None
             for i, tkimg in enumerate(self._page_images(doc)):
                 self._imgs.append(tkimg)
                 lbl = tk.Label(self.inner, image=tkimg, anchor="nw", borderwidth=0, background=bg)
@@ -422,13 +433,30 @@ class PreviewPanel:
     def reset_zoom(self) -> None:
         self.set_zoom(self.DEFAULT_ZOOM)
 
+    def zoom_in(self) -> None:
+        self.set_zoom(self.zoom * self.ZOOM_FACTOR)
+
+    def zoom_out(self) -> None:
+        self.set_zoom(self.zoom / self.ZOOM_FACTOR)
+
+    def fit_width(self) -> None:
+        """Zoom so the page fills the preview's width."""
+        if not self.current_path() or not self._page_w:
+            return
+        avail = self.canvas.winfo_width() - 20  # page padding on both sides
+        if avail > 50:
+            self.set_zoom(avail / self._page_w)
+
     def on_wheel(self, event) -> None:
         steps = wheel_steps(event)
         if not steps:
             return
         state = event_state(event)
         if state & MOD_MASK:
-            self.set_zoom(self.zoom + (self.ZOOM_STEP if steps > 0 else -self.ZOOM_STEP))
+            # Windows/Linux: steps are wheel notches (fractions on precision touchpads).
+            # macOS: deltas are small and frequent, so scale them down.
+            notches = max(-3.0, min(3.0, steps)) * 0.4 if paths.IS_MAC else max(-5.0, min(5.0, steps))
+            self.set_zoom(self.zoom * self.ZOOM_FACTOR ** notches)
         elif state & SHIFT_MASK:
             self.canvas.xview_scroll(scroll_units(steps), "units")
         else:
