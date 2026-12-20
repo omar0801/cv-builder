@@ -24,6 +24,17 @@ STAGE="$(mktemp -d)"
 cp -R dist/CVBuilder.app "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 DMG="dist/CVBuilder-${CVB_VERSION}-${ARCH}.dmg"
-hdiutil create -volname "CV Builder" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+# hdiutil sometimes fails with "Resource busy" while macOS scans the new files: retry.
+for attempt in 1 2 3 4 5; do
+    if hdiutil create -volname "CV Builder" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null; then
+        break
+    fi
+    if [ "$attempt" = 5 ]; then
+        echo "Could not create the disk image."
+        exit 1
+    fi
+    echo "hdiutil failed (attempt $attempt), retrying in 10 seconds..."
+    sleep 10
+done
 rm -rf "$STAGE"
 echo "Disk image built: $DMG"
