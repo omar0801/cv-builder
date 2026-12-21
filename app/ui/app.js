@@ -30,7 +30,9 @@ const S = {
   apps: [], dirty: false, A: null,
 };
 const newApp = () => ({ step: "job", company: "", role: "", link: "", job: "", route: S.route, prompt: null, reply: "",
-                        t: null, folder: null, files: null, pages: null, ats: null, tab: "cv", created: null, stale: false });
+                        t: null, folder: null, files: null, pages: null, ats: null, tab: "cv", created: null, stale: false,
+                        onePage: localStorage.getItem("cvb.onePage") === "1", leftOut: [], compact: false,
+                        hide: JSON.parse(localStorage.getItem("cvb.hide") || "[]") });
 
 const SECTION = {
   experience: { hint: "Paid jobs, placements and internships.", title: "Work experience", add: "Add a role", what: "Job title", org: "Employer", ach: "achievement", achAdd: "Add an achievement" },
@@ -263,7 +265,19 @@ function detailsCard() {
   const f = (key, label, auto) => `<label class="field"><span>${label}</span><input class="input" data-path="details.${key}" autocomplete="${auto}" value="${esc(S.material.details[key])}"></label>`;
   return `<section class="card"><header><h3>Your details</h3></header>
     <div class="row wrap-sm">${f("name", "Full name", "name")}${f("email", "Email", "email")}</div>
-    <div class="row wrap-sm">${f("phone", "Phone", "tel")}${f("location", "Town or city", "address-level2")}</div></section>`;
+    <div class="row wrap-sm">${f("phone", "Phone", "tel")}${f("location", "Town or city", "address-level2")}</div>
+    <label class="field"><span>Links (optional)</span><input class="input" data-links aria-describedby="links-hint" placeholder="linkedin.com/in/your-name  github.com/your-name" value="${esc((S.material.details.links || []).join("  "))}"></label>
+    <p class="hint" id="links-hint">LinkedIn, GitHub or a portfolio, separated by spaces. <span data-links-shown>${linksShown(S.material.details.links)}</span></p></section>`;
+}
+
+// Links from what was typed: words with a dot in them, without "https://" or "www.", so
+// "LinkedIn: linkedin.com/in/x" gives just the address.
+function parseLinks(text) {
+  return text.split(/[\s,]+/).map((w) => w.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/[.,;:)]+$/, ""))
+    .filter((w) => /^[^@\s]+\.[a-z]{2,}(\/\S*)?$/i.test(w));
+}
+function linksShown(links) {
+  return links?.length ? `On your CV: ${links.map(esc).join(", ")}` : "";
 }
 
 function flagOwner(f) {
@@ -497,11 +511,11 @@ const APP = {
     const ats = A.ats || { checks: [], terms: [] };
     const found = ats.terms.filter((x) => x.found).length;
     return `<div class="wrap docs">
-      <section class="prev big">
+      <section class="prev big ${S.busy ? "updating" : ""}" aria-busy="${!!S.busy}">
         <header><div class="seg" role="tablist">
           <button role="tab" aria-selected="${A.tab === "cv"}" class="${A.tab === "cv" ? "on" : ""}" data-act="tab" data-to="cv">CV</button>
           <button role="tab" aria-selected="${A.tab === "letter"}" class="${A.tab === "letter" ? "on" : ""}" data-act="tab" data-to="letter" ${A.files?.letter ? "" : "disabled"}>Cover letter</button></div>
-          <span class="muted">${pages.length ? plural(pages.length, "page") : ""}</span></header>
+          <span class="muted">${S.busy ? `<span class="spin"></span>Updating` : pages.length ? plural(pages.length, "page") : ""}</span></header>
         <div class="pages">${pages.map((p, i) => `<img alt="Page ${i + 1}" src="data:image/png;base64,${p}">`).join("") || `<p class="muted">No preview.</p>`}</div>
       </section>
       <aside class="aside">
@@ -515,10 +529,13 @@ const APP = {
           </div>
         </section>
         <section class="card">
-          <header><h3>Template</h3></header>
+          <header><h3>Layout</h3></header>
+          <p class="muted" style="margin:0 0 10px">Changes here make this CV and cover letter again.</p>
           <label class="field"><span class="sr">Template</span>
             <select class="input" data-act-change="doc-tpl">${(S.status?.templates || []).map((t) => `<option value="${esc(t.id)}" ${t.id === (A.template || S.status.template) ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>
-          <p class="muted" style="margin:0">Changing it makes this CV and cover letter again.</p>
+          ${sectionChecks()}
+          ${onePageCheck()}
+          ${leftOutNote()}
         </section>
         <section class="card">
           <header><h3>ATS check</h3><span class="muted">How a machine reads your CV</span></header>
@@ -534,6 +551,44 @@ const APP = {
   },
 };
 
+// "Fit on one page": one setting per application, the last choice remembered for the next.
+function onePageCheck() {
+  return `<div class="one-page"><label class="check"><input type="checkbox" data-act-change="one-page" aria-describedby="one-page-hint" ${S.A.onePage ? "checked" : ""}>
+    <span><b>Fit the CV on one page</b></span></label>
+    <p class="hint" id="one-page-hint">If it runs over, the margins narrow first, then the picks that match this job least are left out.</p></div>`;
+}
+
+// Optional sections the user has material for; Experience, Education and Skills always stay.
+const OPTIONAL = [["projects", "Projects"], ["volunteering", "Volunteering"], ["certifications", "Certifications"], ["languages", "Languages"]];
+function sectionChecks() {
+  const have = OPTIONAL.filter(([k]) => (S.material?.[k] || []).length);
+  if (!have.length) return "";
+  return `<fieldset class="sections"><legend>Sections to include</legend>
+    ${have.map(([k, label]) => `<label class="check"><input type="checkbox" data-act-change="section" value="${k}" ${(S.A.hide || []).includes(k) ? "" : "checked"}><span>${label}</span></label>`).join("")}
+    <p class="muted">Experience, education and skills are always included: applicant tracking systems look for them. Your choice here is also used for your next application.</p></fieldset>`;
+}
+
+// What fitting on one page left out. Items are {kind, text}; applications made before kinds
+// existed stored plain text.
+function leftOutNote() {
+  const A = S.A;
+  if (!A.onePage || !A.pages) return "";
+  const items = (A.leftOut || []).map((x) => (typeof x === "string" ? { kind: "achievement", text: x } : x));
+  const count = (kind, one, many) => { const k = items.filter((x) => x.kind === kind).length; return k ? `${k} ${k === 1 ? one : many}` : ""; };
+  const parts = [count("project", "project", "projects"), count("volunteering", "volunteering role", "volunteering roles"),
+                 count("achievement", "achievement", "achievements")].filter(Boolean);
+  const what = parts.join(parts.length > 2 ? ", " : " and ").replace(/, ([^,]*)$/, " and $1");
+  const list = items.length ? `<details class="left-out" ${A.leftOutOpen ? "open" : ""}><summary>Show what was left out</summary><ul>${items.map((x) => `<li>${esc(x.text)}${x.kind === "achievement" ? "" : ` <span class="muted">(whole ${x.kind === "project" ? "project" : "volunteering role"})</span>`}</li>`).join("")}</ul></details>` : "";
+  const pages = A.pages.cv.length;
+  if (pages > 1) {
+    const hideable = OPTIONAL.filter(([k]) => (S.material?.[k] || []).length && !(A.hide || []).includes(k)).map(([, l]) => l);
+    const sections = hideable.length ? `, untick ${hideable.join(" or ")} above,` : "";
+    return `<div class="note warn"><p>Still ${pages} pages${what ? ` after leaving out ${what}` : ""}. Shorten your summary or education in My material${sections} or untick more on Edit picks.</p>${list}</div>`;
+  }
+  if (!items.length) return `<p class="note ok">Fits on one page with everything you picked${A.compact ? ", using narrower margins" : ""}.</p>`;
+  return `<div class="note neutral"><p>Narrowed the margins and left out ${what} to fit one page. Your picks are unchanged.</p>${list}</div>`;
+}
+
 function coverage() {
   const t = S.A.t; const reqs = t.requirements || [];
   const n = (s) => reqs.filter((r) => r.status === s).length;
@@ -542,14 +597,33 @@ function coverage() {
   return `<section class="card"><header><h3>This application</h3></header>
     ${statsRow([[n("met"), "requirements met"], [n("partial") + n("missing"), "partly or missing"], [roles, "roles"], [ach, "achievements picked"]], 2)}
     <p class="muted" style="margin:0">Untick anything you would rather leave out. A one-page CV holds about 12 to 16 achievements.</p>
+    ${onePageCheck()}
+    ${S.A.onePage && ach > 16 ? `<p class="note neutral"><span>With ${ach} picked, some that match this job least may be left out to fit.</span></p>` : ""}
   </section>`;
 }
 
 // ---- actions ----------------------------------------------------------------
+// The focused control as a selector, so a re-render can put keyboard focus back on it.
+function focusedSelector() {
+  const el = document.activeElement;
+  if (!el || el === document.body) return null;
+  for (const k of ["actChange", "act", "app", "path", "chip"]) {
+    if (!el.dataset?.[k]) continue;
+    const attr = k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
+    const value = el.type === "checkbox" && el.value && el.value !== "on" ? `[value="${el.value}"]` : "";
+    return `[data-${attr}="${el.dataset[k]}"]${value}`;
+  }
+  return null;
+}
+
 async function run(label, fn) {
-  S.busy = label; S.error = null; render(); say(label);
+  if (S.busy) return; // one job at a time: a double click must not ask Claude twice
+  const focus = focusedSelector();
+  S.busy = label; S.error = null; render(focus); say(label);
   try { await fn(); } catch (e) { S.error = e.message; say(e.message); }
-  S.busy = null; render();
+  S.busy = null; render(focusedSelector() || focus); // where the user is now, if they moved on
+  // A layout change made while the CV was being made: make it again with the latest settings.
+  if (S.pendingBuild) { S.pendingBuild = false; ACTIONS.build(); }
 }
 
 async function loadFile(file) {
@@ -571,7 +645,7 @@ function accept(material) {
 function setupGo(step) {
   if (step === "finish") return run("Saving your material", async () => {
     const out = await api("save_material", { material: S.material });
-    S.material = out.material; S.counts = out.counts;
+    S.material = out.material; S.counts = out.counts; S.dirty = false;
     const tpl = S.template || S.status?.template;
     if (tpl && S.status) S.status.template = (await api("save_template", { template: tpl })).template;
     S.step = "done";
@@ -674,11 +748,15 @@ const ACTIONS = {
     render();
   },
   build: () => {
+    if (S.busy) { S.pendingBuild = true; return; }
     if (!S.A.company.trim()) { S.error = "Add the company name on the Job step first."; render(); return; }
-    return run("Typesetting your CV and cover letter", async () => {
+    return run(S.A.onePage ? "Typesetting and fitting your CV on one page" : "Typesetting your CV and cover letter", async () => {
       const out = await api("build_documents", { ...appArgs(), job_link: S.A.link, tailored: S.A.t, folder: S.A.folder, created: S.A.created,
-                                                   template: S.A.template || S.status?.template });
-      Object.assign(S.A, { folder: out.folder, files: out.files, ats: out.ats, pages: out.pages, created: out.created, tab: "cv" });
+                                                   template: S.A.template || S.status?.template, one_page: !!S.A.onePage,
+                                                   hide: S.A.hide || [] });
+      Object.assign(S.A, { folder: out.folder, files: out.files, ats: out.ats, pages: out.pages, created: out.created, tab: "cv",
+                           leftOut: out.left_out || [], compact: !!out.compact });
+      say(`Done: ${plural(out.pages.cv.length, "page")}`);
       await refreshApps();
       appStep("docs");
     });
@@ -691,7 +769,8 @@ const ACTIONS = {
     S.screen = "new";
     if (rec.version === 2 && rec.tailored) {
       S.A = { ...newApp(), company: rec.company, role: rec.role, link: rec.job_link || "", job: rec.job_description || "", t: rec.tailored,
-              folder: rec.folder, files: rec.files, ats: rec.ats, pages: rec.pages, created: rec.created, template: rec.template || "classic", step: "docs" };
+              folder: rec.folder, files: rec.files, ats: rec.ats, pages: rec.pages, created: rec.created, template: rec.template || "classic", step: "docs",
+              onePage: !!rec.one_page, leftOut: rec.left_out || [], compact: !!rec.compact, hide: rec.hide || [] };
     } else {
       S.A = { ...newApp(), company: rec.company || "", role: rec.role || "", link: rec.job_link || "", job: rec.job_description || "" };
       toast("Made with the old version: match it again to make new documents.");
@@ -711,6 +790,12 @@ function refreshHead() {
 }
 document.addEventListener("input", (ev) => {
   const el = ev.target;
+  if ("links" in el.dataset) {
+    S.material.details.links = parseLinks(el.value);
+    const shown = $("[data-links-shown]"), links = S.material.details.links;
+    if (shown) shown.textContent = links.length ? `On your CV: ${links.join(", ")}` : "";
+    if (S.mode === "app") { editedMaterial(); refreshHead(); }
+  }
   if (el.dataset.path) { setPath(S.material, el.dataset.path, el.value); if (S.mode === "app") { editedMaterial(); refreshHead(); } }
   if (el.dataset.app) {
     const k = el.dataset.app; S.A[k] = el.value; S.A.prompt = null;
@@ -725,6 +810,15 @@ document.addEventListener("change", (ev) => {
   const el = ev.target;
   if (el.name === "tpl") { S.template = el.value; render(`input[name=tpl][value="${el.value}"]`); }
   if (el.dataset.actChange === "doc-tpl") { S.A.template = el.value; return ACTIONS.build(); }
+  if (el.dataset.actChange === "section") {
+    const hide = new Set(S.A.hide || []); el.checked ? hide.delete(el.value) : hide.add(el.value);
+    S.A.hide = [...hide]; localStorage.setItem("cvb.hide", JSON.stringify(S.A.hide));
+    return ACTIONS.build();
+  }
+  if (el.dataset.actChange === "one-page") {
+    S.A.onePage = el.checked; localStorage.setItem("cvb.onePage", el.checked ? "1" : "0");
+    return S.A.step === "docs" ? ACTIONS.build() : undefined;
+  }
   if (el.name === "route") { (S.mode === "setup" ? S : S.A).route = el.value; S.route = el.value; S.error = null; render(); }
   if (el.id === "fileInput") loadFile(el.files[0]);
   const act = el.dataset.actChange;
@@ -741,6 +835,10 @@ document.addEventListener("change", (ev) => {
     render();
   }
 });
+// Keep "Show what was left out" open across re-renders once the user opens it.
+document.addEventListener("toggle", (ev) => {
+  if (ev.target.classList?.contains("left-out") && S.A) S.A.leftOutOpen = ev.target.open;
+}, true);
 document.addEventListener("keydown", (ev) => {
   const el = ev.target;
   if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {

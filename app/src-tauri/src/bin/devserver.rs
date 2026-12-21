@@ -39,6 +39,17 @@ fn main() {
         std::thread::spawn(move || {
             let no_store = Header::from_bytes("Cache-Control", "no-store").unwrap();
             if req.method() == &Method::Post && req.url() == "/api" {
+                // Only this server's own page may call the back end: a JSON content type means a
+                // cross-site request needs a preflight this server never grants, and a foreign
+                // Origin is refused outright.
+                let header = |name: &'static str| req.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.as_str().to_string());
+                let json_body = header("Content-Type").is_some_and(|v| v.starts_with("application/json"));
+                let own = [format!("http://127.0.0.1:{port}"), format!("http://localhost:{port}")];
+                let origin_ok = header("Origin").is_none_or(|o| own.contains(&o));
+                if !json_body || !origin_ok {
+                    let _ = req.respond(Response::from_string("Forbidden").with_status_code(403));
+                    return;
+                }
                 let mut body = String::new();
                 let _ = req.as_reader().read_to_string(&mut body);
                 let call: Value = serde_json::from_str(&body).unwrap_or(json!({}));

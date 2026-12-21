@@ -45,11 +45,15 @@ pub struct Template {
     /// Fonts under pdflatex, used only when Tectonic is missing.
     fonts_pdf: &'static str,
     style: &'static str,
+    /// The style's \cventry puts the organisation in bold above the title. Projects are then
+    /// passed with title and organisation swapped, so the project's own name leads.
+    org_first: bool,
 }
 
 pub const TEMPLATES: [Template; 5] = [
     Template {
         id: "classic",
+        org_first: false,
         name: "Classic",
         blurb: "Serif type, name and headings in capitals, a rule under each heading. Suits every role.",
         credit: "Based on resume.cls by Trey Hunner (MIT licence).",
@@ -60,13 +64,14 @@ pub const TEMPLATES: [Template; 5] = [
         style: r"\linespread{1.06}
 \setlist[itemize]{leftmargin=1.1em, itemsep=1pt, topsep=2pt, parsep=0pt, label={\small\textbullet}}
 \newcommand{\cvheader}[2]{\begin{center}{\LARGE\bfseries\MakeUppercase{#1}}\par\vspace{4pt}#2\end{center}}
-\newcommand{\cvsep}{\quad\textbar\quad}
+\newcommand{\cvsep}{\nobreak\quad\textbar\quad}
 \newcommand{\cvsection}[1]{\par\vspace{9pt}{\bfseries\MakeUppercase{#1}}\par\vspace{2pt}\hrule height 0.5pt\vspace{5pt}}
 \newcommand{\cventry}[4]{\par\vspace{4pt}\textbf{#1}\cvifempty{#2}{}{, #2}\hfill #3\par}
 \newcommand{\cvdetail}[1]{\par #1}",
     },
     Template {
         id: "clean",
+        org_first: true,
         name: "Clean",
         blurb: "Small capitals and tight spacing, so a lot fits on one page. Popular in tech and engineering.",
         credit: "Based on Jake's Resume by Jake Gutierrez (MIT licence).",
@@ -77,13 +82,14 @@ pub const TEMPLATES: [Template; 5] = [
         style: r"\AtBeginDocument{\raggedright}
 \setlist[itemize]{leftmargin=1.3em, itemsep=0pt, topsep=1pt, parsep=0pt, label={\raisebox{1pt}{\tiny\textbullet}}}
 \newcommand{\cvheader}[2]{\begin{center}{\Huge\scshape #1}\par\vspace{4pt}{\small #2}\end{center}\vspace{-6pt}}
-\newcommand{\cvsep}{~\textbar~}
+\newcommand{\cvsep}{\nobreak\space\textbar\space}
 \newcommand{\cvsection}[1]{\par\vspace{7pt}{\large\scshape #1}\par\vspace{1pt}\hrule\vspace{4pt}}
 \newcommand{\cventry}[4]{\par\vspace{3pt}\cvifempty{#2}{\textbf{#1}\hfill #3}{\textbf{#2}\hfill #4\par{\small\itshape #1}\hfill{\small\itshape #3}}\par}
 \newcommand{\cvdetail}[1]{\par{\small #1}}",
     },
     Template {
         id: "banking",
+        org_first: false,
         name: "Banking",
         blurb: "A large centred name and headings in blue with a rule. Formal, with a little colour.",
         credit: "Based on the banking style of moderncv by Xavier Danaux and the moderncv maintainers (LaTeX Project Public License 1.3c).",
@@ -94,32 +100,35 @@ pub const TEMPLATES: [Template; 5] = [
         style: r"\definecolor{cvaccent}{HTML}{3873B3}
 \setlist[itemize]{leftmargin=1.2em, itemsep=1pt, topsep=2pt, parsep=0pt, label={\color{cvaccent}\small\textbullet}}
 \newcommand{\cvheader}[2]{\begin{center}{\fontsize{26}{30}\selectfont\bfseries #1}\par\vspace{6pt}{\small #2}\end{center}\vspace{2pt}}
-\newcommand{\cvsep}{\enspace{\color{cvaccent}\textbullet}\enspace}
+\newcommand{\cvsep}{\nobreak\hspace{0.5em}{\color{cvaccent}\textbullet}\hspace{0.5em}}
 \newcommand{\cvsection}[1]{\par\vspace{10pt}{\color{cvaccent}\large\bfseries #1\enspace\leaders\hbox{\rule[0.3ex]{1pt}{0.8pt}}\hfill\null}\par\vspace{4pt}}
 \newcommand{\cventry}[4]{\par\vspace{4pt}\textbf{#1}\cvifempty{#2}{}{, \textit{#2}}\cvifempty{#4}{}{, #4}\hfill #3\par}
 \newcommand{\cvdetail}[1]{\par #1}",
     },
     Template {
         id: "modern",
+        org_first: true,
         name: "Modern",
         blurb: "Clean sans-serif type with red headings. Fresh and confident, for creative and business roles.",
         credit: "Based on Awesome-CV by Claud D. Park (LaTeX Project Public License 1.3c), without its icons.",
         size: "10pt",
         margins: "top=1.2cm,bottom=1.4cm,left=1.6cm,right=1.6cm",
-        fonts_xe: r"\IfFontExistsTF{SourceSansPro-Regular.otf}{\setmainfont{SourceSansPro}[Extension=.otf, UprightFont=*-Regular, BoldFont=*-Bold, ItalicFont=*-RegularIt, BoldItalicFont=*-BoldIt]}{\setmainfont{texgyreheros}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold, ItalicFont=*-italic, BoldItalicFont=*-bolditalic]}",
+        // TeX Gyre Heros, not Source Sans Pro: Source Sans gives hyphens back as U+2011 (see ats_check).
+        fonts_xe: r"\setmainfont{texgyreheros}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold, ItalicFont=*-italic, BoldItalicFont=*-bolditalic]",
         fonts_pdf: r"\usepackage[default]{sourcesanspro}",
         style: r"\definecolor{cvaccent}{HTML}{DC3522}\definecolor{cvtext}{HTML}{333333}\definecolor{cvgray}{HTML}{5D5D5D}\definecolor{cvlight}{HTML}{999999}
 \AtBeginDocument{\color{cvtext}}
 \linespread{1.08}
 \setlist[itemize]{leftmargin=1.2em, itemsep=1pt, topsep=2pt, parsep=0pt, label={\color{cvgray}\small\textbullet}}
 \newcommand{\cvheader}[2]{\begin{center}{\fontsize{30}{34}\selectfont\bfseries #1}\par\vspace{7pt}{\small\color{cvgray}#2}\end{center}\vspace{2pt}}
-\newcommand{\cvsep}{\enspace{\color{cvlight}\textbar}\enspace}
+\newcommand{\cvsep}{\nobreak\hspace{0.5em}{\color{cvlight}\textbar}\hspace{0.5em}}
 \newcommand{\cvsection}[1]{\par\vspace{10pt}{\fontsize{14}{16}\selectfont\bfseries\color{cvaccent}#1\enspace{\color{cvlight}\leaders\hbox{\rule[0.35ex]{1pt}{0.5pt}}\hfill\null}}\par\vspace{4pt}}
 \newcommand{\cventry}[4]{\par\vspace{5pt}\cvifempty{#2}{\textbf{#1}\hfill{\small\itshape\color{cvgray}#3}}{\textbf{#2}\hfill{\small\itshape\color{cvaccent}#4}\par{\small\color{cvgray}#1}\hfill{\small\itshape\color{cvgray}#3}}\par}
 \newcommand{\cvdetail}[1]{\par{\small\color{cvgray}#1}}",
     },
     Template {
         id: "formal",
+        org_first: true,
         name: "Formal",
         blurb: "Garamond type, centred headings, employer and place on one line, role and dates on the next. For law, finance and academia.",
         credit: "Based on the CV layout taught by Harvard's Office of Career Services (a public guide, not a template file).",
@@ -129,7 +138,7 @@ pub const TEMPLATES: [Template; 5] = [
         fonts_pdf: r"\usepackage{ebgaramond}",
         style: r"\setlist[itemize]{leftmargin=1.4em, itemsep=1pt, topsep=2pt, parsep=0pt, label={\small\textbullet}}
 \newcommand{\cvheader}[2]{\begin{center}{\fontsize{20}{24}\selectfont\bfseries #1}\par\vspace{4pt}{\small #2}\end{center}}
-\newcommand{\cvsep}{\enspace\textbullet\enspace}
+\newcommand{\cvsep}{\nobreak\hspace{0.5em}\textbullet\hspace{0.5em}}
 \newcommand{\cvsection}[1]{\par\vspace{9pt}\centerline{\bfseries\MakeUppercase{#1}}\vspace{1pt}\hrule height 0.4pt\vspace{5pt}}
 \newcommand{\cventry}[4]{\par\vspace{4pt}\cvifempty{#2}{\textbf{#1}\hfill #3}{\textbf{#2}\hfill #4\par\textit{#1}\hfill\textit{#3}}\par}
 \newcommand{\cvdetail}[1]{\par #1}",
@@ -207,9 +216,10 @@ fn dates(e: &Value) -> String {
 }
 
 pub fn contact_line(d: &Value) -> String {
-    let mut bits: Vec<String> = ["location", "email", "phone"].iter().map(|k| s(d, k)).filter(|v| !v.is_empty()).map(esc).collect();
-    bits.extend(strs(d, "links").iter().map(|x| esc(x)));
-    bits.join(r"\cvsep{}")
+    // Each item is kept whole (\mbox), so a long line breaks between items, never inside one.
+    let mut bits: Vec<String> = ["location", "email", "phone"].iter().map(|k| s(d, k).to_string()).filter(|v| !v.is_empty()).collect();
+    bits.extend(strs(d, "links"));
+    bits.iter().map(|x| format!(r"\mbox{{{}}}", esc(x))).collect::<Vec<_>>().join(r"\cvsep{}")
 }
 
 fn header(d: &Value) -> String {
@@ -217,7 +227,7 @@ fn header(d: &Value) -> String {
 }
 
 /// Entries in material order; with picks, only picked entries and their picked achievements, in order.
-fn entries(list: Option<&Value>, picks: Option<&Value>, inline: bool) -> Vec<String> {
+fn entries(list: Option<&Value>, picks: Option<&Value>, inline: bool, swap: bool) -> Vec<String> {
     let mut out = Vec::new();
     for e in list.and_then(Value::as_array).into_iter().flatten() {
         let ach = strs(e, "achievements");
@@ -228,10 +238,12 @@ fn entries(list: Option<&Value>, picks: Option<&Value>, inline: bool) -> Vec<Str
             },
             None => ach,
         };
+        let (title, org) = (s(e, "title"), s(e, "organisation"));
+        let (a, b) = if swap && !org.trim().is_empty() { (org, title) } else { (title, org) };
         out.push(format!(
             r"\cventry{{{}}}{{{}}}{{{}}}{{{}}}",
-            esc(s(e, "title")),
-            esc(s(e, "organisation")),
+            esc(a),
+            esc(b),
             esc(&dates(e)),
             esc(s(e, "location"))
         ));
@@ -245,10 +257,140 @@ fn entries(list: Option<&Value>, picks: Option<&Value>, inline: bool) -> Vec<Str
     out
 }
 
+/// One item trim_lowest left out: a single achievement (`point`), or a whole project or
+/// volunteering entry (`point` is None).
+pub struct Trimmed {
+    pub sec: String,
+    pub id: String,
+    pub title: String,
+    /// The achievement's index in the entry and its text.
+    pub point: Option<(u64, String)>,
+}
+
+impl Trimmed {
+    /// Put the point back at the end of its entry's picks (where it was taken from), if the entry
+    /// is still on the CV. False for whole entries and for points whose entry has gone.
+    pub fn restore(&self, sel: &mut Value) -> bool {
+        let Some((i, _)) = &self.point else { return false };
+        match sel.get_mut(self.sec.as_str()).and_then(|x| x.get_mut(self.id.as_str())).and_then(Value::as_array_mut) {
+            Some(list) => {
+                list.push(json!(i));
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Take a restored point off again.
+    pub fn undo(&self, sel: &mut Value) {
+        if let Some(list) = sel.get_mut(self.sec.as_str()).and_then(|x| x.get_mut(self.id.as_str())).and_then(Value::as_array_mut) {
+            list.pop();
+        }
+    }
+
+    pub fn text(&self) -> String {
+        match &self.point {
+            Some((_, a)) => format!("{}: {a}", self.title),
+            None => self.title.clone(),
+        }
+    }
+}
+
+/// What fitting on one page left out, for the app: [{"kind", "text"}] with kind "achievement",
+/// "project" or "volunteering". Achievements of an entry that later went whole are folded into it.
+pub fn left_out_list(trimmed: &[Trimmed]) -> Value {
+    let whole: Vec<(&str, &str)> = trimmed.iter().filter(|t| t.point.is_none()).map(|t| (t.sec.as_str(), t.id.as_str())).collect();
+    Value::Array(
+        trimmed
+            .iter()
+            .filter(|t| t.point.is_none() || !whole.contains(&(t.sec.as_str(), t.id.as_str())))
+            .map(|t| {
+                let kind = match (&t.point, t.sec.as_str()) {
+                    (Some(_), _) => "achievement",
+                    (None, "volunteering") => "volunteering",
+                    (None, _) => "project",
+                };
+                json!({"kind": kind, "text": t.text()})
+            })
+            .collect(),
+    )
+}
+
+/// Leave out one picked item to make the CV shorter, and say what it was. Claude lists each
+/// entry's achievements strongest first, so an entry always loses its last pick. In order:
+/// 1. entries with 3 or more picks lose one, the entry with the most first;
+/// 2. whole projects and volunteering entries go, the one with the fewest picks first (Claude
+///    found least in it for this job), then the later one;
+/// 3. roles with 2 picks lose one.
+/// So the CV keeps fewer projects with two or three points each, not many with one. Roles always
+/// keep at least one achievement. On ties, projects and volunteering lose points before roles,
+/// and later entries before earlier ones. Sections in `hide` are not on the CV, so they are left
+/// alone. None when nothing more can go.
+pub fn trim_lowest(sel: &mut Value, m: &Value, hide: &[String]) -> Option<Trimmed> {
+    const ORDER: [&str; 3] = ["experience", "projects", "volunteering"];
+    let info = |sec: &str, id: &str| -> Option<(usize, &Value)> {
+        m.get(sec)?.as_array()?.iter().enumerate().find(|(_, e)| s(e, "id") == id)
+    };
+    // Every picked entry: (picks, section rank, position in material, section, id).
+    let mut all: Vec<(usize, usize, usize, &str, String)> = Vec::new();
+    for (rank, sec) in ORDER.iter().enumerate() {
+        if hide.iter().any(|h| h == sec) {
+            continue;
+        }
+        for (id, picks) in sel.get(*sec).and_then(Value::as_object).into_iter().flatten() {
+            if let Some((pos, _)) = info(sec, id) {
+                all.push((picks.as_array().map_or(0, Vec::len), rank, pos, sec, id.clone()));
+            }
+        }
+    }
+    let drop_pick = |sel: &mut Value, sec: &str, id: &str| -> Option<Trimmed> {
+        let (_, e) = info(sec, id)?;
+        let i = sel[sec][id].as_array_mut()?.pop()?.as_u64()?;
+        let ach = strs(e, "achievements").get(i as usize).cloned().unwrap_or_default();
+        Some(Trimmed { sec: sec.into(), id: id.into(), title: s(e, "title").into(), point: Some((i, ach)) })
+    };
+    // 1. Long entries lose their weakest point.
+    if let Some(b) = all.iter().filter(|b| b.0 >= 3).max_by_key(|b| (b.0, b.1, b.2)) {
+        return drop_pick(sel, b.3, &b.4);
+    }
+    // 2. Whole projects and volunteering entries: fewest picks first, then the later one.
+    if let Some(b) = all.iter().filter(|b| b.1 > 0).min_by_key(|b| (b.0, std::cmp::Reverse(b.1), std::cmp::Reverse(b.2))) {
+        let title = s(info(b.3, &b.4)?.1, "title").to_string();
+        sel[b.3].as_object_mut()?.remove(&b.4);
+        return Some(Trimmed { sec: b.3.into(), id: b.4.clone(), title, point: None });
+    }
+    // 3. Roles down to one point each.
+    if let Some(b) = all.iter().filter(|b| b.0 >= 2).max_by_key(|b| (b.0, b.2)) {
+        return drop_pick(sel, b.3, &b.4);
+    }
+    None
+}
+
+/// Sections a user may leave off a CV. Summary, Experience, Education and Skills always stay:
+/// an ATS looks for them.
+pub const OPTIONAL_SECTIONS: [&str; 4] = ["projects", "volunteering", "certifications", "languages"];
+
+/// How a CV is laid out beyond its template.
+#[derive(Default)]
+pub struct CvOptions<'a> {
+    /// Narrow margins and tighter lists, about what a hand-made one-page CV uses.
+    pub compact: bool,
+    /// Optional sections to leave off (see OPTIONAL_SECTIONS).
+    pub hide: &'a [String],
+}
+
 pub fn cv_tex(m: &Value, sel: &Value, summary: &str, skills: &[String], t: &Template) -> String {
-    let mut body = vec![header(&m["details"])];
+    cv_tex_with(m, sel, summary, skills, t, &CvOptions::default())
+}
+
+pub fn cv_tex_with(m: &Value, sel: &Value, summary: &str, skills: &[String], t: &Template, o: &CvOptions) -> String {
+    let mut body = Vec::new();
+    if o.compact {
+        body.push(r"\newgeometry{top=1cm,bottom=1cm,left=1.3cm,right=1.3cm}\setlist[itemize]{itemsep=0pt,topsep=1pt,parsep=0pt}".to_string());
+    }
+    body.push(header(&m["details"]));
     let mut section = |key: &str, lines: Vec<String>| {
-        if !lines.is_empty() {
+        if !lines.is_empty() && !(OPTIONAL_SECTIONS.contains(&key) && o.hide.iter().any(|h| h == key)) {
             body.push(format!(r"\cvsection{{{}}}", heading(key)));
             body.extend(lines);
         }
@@ -257,13 +399,13 @@ pub fn cv_tex(m: &Value, sel: &Value, summary: &str, skills: &[String], t: &Temp
         section("summary", vec![esc(summary)]);
     }
     let empty = json!({});
-    section("experience", entries(m.get("experience"), Some(sel.get("experience").unwrap_or(&empty)), false));
-    section("education", entries(m.get("education"), None, true));
+    section("experience", entries(m.get("experience"), Some(sel.get("experience").unwrap_or(&empty)), false, false));
+    section("education", entries(m.get("education"), None, true, false));
     if !skills.is_empty() {
         section("skills", vec![skills.iter().map(|x| esc(x)).collect::<Vec<_>>().join(", ")]);
     }
     for sec in ["projects", "volunteering"] {
-        section(sec, entries(m.get(sec), Some(sel.get(sec).unwrap_or(&empty)), false));
+        section(sec, entries(m.get(sec), Some(sel.get(sec).unwrap_or(&empty)), false, t.org_first && sec == "projects"));
     }
     for key in ["certifications", "languages"] {
         let items = strs(m, key);
@@ -330,10 +472,19 @@ pub fn ats_from_text(text: &str, pages: usize, m: &Value, requirements: &Value) 
         .collect();
     add(found.len() >= 3, "Standard section headings".into(), found.join(", "));
     let joined = text.chars().any(is_ligature);
+    // Some fonts give a typed hyphen back as U+2010 or U+2011, which breaks links and keywords.
+    let odd_hyphen = |c: char| c == '\u{2010}' || c == '\u{2011}';
+    let hyphens = text.chars().any(odd_hyphen) && !m.to_string().chars().any(odd_hyphen);
     add(
-        !joined,
+        !joined && !hyphens,
         "Text copies out letter for letter".into(),
-        if joined { "Some letter pairs are joined and may be misread.".into() } else { String::new() },
+        if joined {
+            "Some letter pairs are joined and may be misread.".into()
+        } else if hyphens {
+            "Hyphens come out as a different character, so links and hyphenated words may be misread.".into()
+        } else {
+            String::new()
+        },
     );
     add(
         pages <= 2,
@@ -344,12 +495,13 @@ pub fn ats_from_text(text: &str, pages: usize, m: &Value, requirements: &Value) 
     let mut terms = Vec::new();
     for r in requirements.as_array().into_iter().flatten() {
         for t in strs(r, "terms") {
-            // Whole words, allowing endings: "mentor" matches "mentored" and "mentoring".
-            let needle = t.to_lowercase();
-            let hit = !needle.is_empty()
-                && low.match_indices(&needle).any(|(i, _)| {
-                    low[..i].chars().next_back().is_none_or(|c| !(c.is_ascii_lowercase() || c.is_ascii_digit()))
-                });
+            // Whole words, allowing only common endings ("mentor" matches "mentored" and "mentoring",
+            // "Java" does not match "JavaScript", "C" not "clinical"), and a space, hyphen or slash
+            // where the term has one, or none ("CI/CD", "CI CD", "test-bench").
+            let parts: Vec<String> = t.to_lowercase().split(|c: char| c.is_whitespace() || c == '-' || c == '/')
+                .filter(|p| !p.is_empty()).map(|p| regex::escape(p)).collect();
+            let hit = !parts.is_empty()
+                && regex::Regex::new(&format!(r"(?:^|[^a-z0-9]){}(?:s|es|d|ed|ing|er|ers)?(?:[^a-z0-9+#]|$)", parts.join(r"[\s\-/]?"))).is_ok_and(|re| re.is_match(&low));
             terms.push(json!({"term": t, "found": hit, "status": s(r, "status")}));
         }
     }
@@ -379,6 +531,82 @@ mod tests {
     }
 
     #[test]
+    fn project_name_leads_in_every_template() {
+        let mut m = sample();
+        m["projects"][0]["organisation"] = json!("Kestrel Valley Hospital");
+        let sel = json!({"experience": {}, "projects": {"p1": [0]}});
+        for t in TEMPLATES.iter() {
+            let tex = cv_tex(&m, &sel, "", &[], t);
+            // Org-first styles get the pair swapped, so either way the project's name is bold.
+            let want = if t.org_first { r"\cventry{Kestrel Valley Hospital}{Ward newsletter}" } else { r"\cventry{Ward newsletter}{Kestrel Valley Hospital}" };
+            assert!(tex.contains(want), "{}", t.id);
+        }
+        // Roles are never swapped.
+        let tex = cv_tex(&m, &json!({"experience": {"r1": [0]}}), "", &[], template("clean"));
+        assert!(tex.contains(r"\cventry{Staff Nurse}{Northgate}"));
+    }
+
+    #[test]
+    fn hides_optional_sections_and_compacts() {
+        let m = sample();
+        let sel = json!({"experience": {"r1": [0]}, "projects": {"p1": [0]}});
+        let hide = vec!["certifications".to_string(), "projects".to_string(), "experience".to_string()];
+        let tex = cv_tex_with(&m, &sel, "", &[], template("classic"), &CvOptions { compact: true, hide: &hide });
+        assert!(!tex.contains(r"\cvsection{Certifications}"));
+        assert!(!tex.contains("Ward newsletter"));
+        assert!(tex.contains(r"\cvsection{Experience}")); // only optional sections can be hidden by the app
+        assert!(tex.contains(r"\newgeometry"));
+        assert!(!cv_tex(&m, &sel, "", &[], template("classic")).contains(r"\newgeometry"));
+    }
+
+    #[test]
+    fn trims_long_entries_then_whole_projects_then_roles() {
+        let m = json!({
+            "experience": [{"id": "r1", "title": "Staff Nurse", "achievements": ["a0", "a1", "a2"]},
+                           {"id": "r2", "title": "Assistant", "achievements": ["b0", "b1"]}],
+            "projects": [{"id": "p1", "title": "Newsletter", "achievements": ["c0", "c1", "c2"]},
+                         {"id": "p2", "title": "Rota app", "achievements": ["d0", "d1"]},
+                         {"id": "p3", "title": "Garden", "achievements": ["e0", "e1"]}],
+            "volunteering": []});
+        let mut sel = json!({"experience": {"r1": [2, 0, 1], "r2": [0, 1]},
+                             "projects": {"p1": [0, 2, 1], "p2": [0, 1], "p3": [1]}});
+        let mut steps = Vec::new();
+        let before = sel.clone();
+        let mut trimmed = Vec::new();
+        while let Some(what) = trim_lowest(&mut sel, &m, &[]) {
+            steps.push(what.text());
+            trimmed.push(what);
+        }
+        assert_eq!(steps, [
+            // Entries with 3 points lose one, projects before roles.
+            "Newsletter: c1", "Staff Nurse: a1",
+            // Then whole projects, the one with the fewest points first, then the later one.
+            "Garden", "Rota app", "Newsletter",
+            // Last, roles down to one point, the later role first.
+            "Assistant: b1", "Staff Nurse: a0",
+        ]);
+        assert_eq!(sel["experience"], json!({"r1": [2], "r2": [0]}));
+        // Putting back in reverse order restores Claude's picks exactly, where entries remain.
+        let mut back = sel.clone();
+        for t in trimmed.iter().rev() {
+            t.restore(&mut back);
+        }
+        assert_eq!(back["experience"], before["experience"]);
+        assert!(!trimmed[0].restore(&mut sel)); // Newsletter is no longer on the CV
+        // The list for the app folds Newsletter's dropped point into the whole project.
+        let list = left_out_list(&trimmed);
+        assert_eq!(list[0], json!({"kind": "achievement", "text": "Staff Nurse: a1"}));
+        assert_eq!(list[1], json!({"kind": "project", "text": "Garden"}));
+        assert_eq!(list.as_array().unwrap().len(), 6);
+        // Hidden sections are never trimmed.
+        let mut sel = json!({"experience": {"r1": [0, 1]}, "projects": {"p1": [0, 1, 2]}});
+        let hide = vec!["projects".to_string()];
+        assert_eq!(trim_lowest(&mut sel, &m, &hide).map(|t| t.text()).as_deref(), Some("Staff Nurse: a1"));
+        assert!(trim_lowest(&mut sel, &m, &hide).is_none());
+        assert_eq!(sel["projects"]["p1"], json!([0, 1, 2]));
+    }
+
+    #[test]
     fn letter() {
         let tex = letter_tex(&sample(), "One.\n\nTwo & three.", "Kestrel", NaiveDate::from_ymd_opt(2026, 12, 20).unwrap(), template("modern"));
         assert!(tex.contains("20 December 2026"));
@@ -397,5 +625,13 @@ mod tests {
         assert!(out["checks"].as_array().unwrap().iter().all(|c| c["ok"] == true), "{}", out["checks"]);
         let found: Vec<bool> = out["terms"].as_array().unwrap().iter().map(|t| t["found"].as_bool().unwrap()).collect();
         assert_eq!(found, [true, false, false]); // "entor" is inside a word, so it does not count
+        let text = "Priya Shah\nJavaScript, clinical audits, good notes, C++ and Go.";
+        let out = ats_from_text(text, 1, &sample(), &json!([{"terms": ["Java", "C", "Go", "C++", "audit"]}]));
+        let found: Vec<bool> = out["terms"].as_array().unwrap().iter().map(|t| t["found"].as_bool().unwrap()).collect();
+        assert_eq!(found, [false, false, true, true, true]); // "C" is not "C++" either
+        let text = "Priya Shah\nUsed CI CD and test-benches; Python/SQL";
+        let out = ats_from_text(text, 1, &sample(), &json!([{"terms": ["CI/CD", "test benches", "testbenches", "SQL"]}]));
+        let found: Vec<bool> = out["terms"].as_array().unwrap().iter().map(|t| t["found"].as_bool().unwrap()).collect();
+        assert_eq!(found, [true, true, false, true]); // a term with no space does not match a split one
     }
 }

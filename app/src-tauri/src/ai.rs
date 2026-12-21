@@ -25,8 +25,22 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(300); // thinking on a lon
 // ---- API key: in the system keychain (Windows Credential Manager, macOS Keychain) ----
 // The same entry the earlier versions wrote, so a key saved there still works.
 
+// On Windows the entry's target is "CVBuilder", as the earlier versions wrote it. On macOS a
+// target names a keychain (User, System and so on), so the entry is made without one. Other
+// systems have no keychain backend built in: there the key comes from ANTHROPIC_API_KEY.
+#[cfg(windows)]
 fn key_entry() -> Option<keyring::Entry> {
     keyring::Entry::new_with_target("CVBuilder", "CVBuilder", "anthropic_api_key").ok()
+}
+
+#[cfg(target_os = "macos")]
+fn key_entry() -> Option<keyring::Entry> {
+    keyring::Entry::new("CVBuilder", "anthropic_api_key").ok()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn key_entry() -> Option<keyring::Entry> {
+    None
 }
 
 /// The saved key, else the ANTHROPIC_API_KEY environment variable, else "".
@@ -56,9 +70,18 @@ const PASTE_HINT: &str = "Open the link in your browser, copy the job descriptio
 
 /// The readable text of an HTML page: no scripts, styles or markup, one block per line.
 pub fn html_to_text(html: &str) -> String {
-    const SKIP: [&str; 6] = ["script", "style", "noscript", "svg", "head", "template"];
+    // Site menus, footers, sidebars and form controls are not the ad. Not <form> itself: older
+    // sites (ASP.NET) put the whole page, ad included, inside one form.
+    const SKIP: [&str; 13] =
+        ["script", "style", "noscript", "svg", "head", "template", "nav", "footer", "aside", "button", "select", "textarea", "iframe"];
     const RAW: [&str; 2] = ["script", "style"]; // their content is not markup
     const BLOCK: [&str; 15] = ["p", "div", "li", "br", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "section", "ul", "ol", "table"];
+    // A page with a <main> region keeps the ad there: read only that, leaving the site's header out.
+    let full_lower = html.to_ascii_lowercase();
+    let html = match (full_lower.find("<main"), full_lower.rfind("</main>")) {
+        (Some(a), Some(b)) if a < b => &html[a..b + "</main>".len()],
+        _ => html,
+    };
     let lower = html.to_ascii_lowercase();
     let mut parts = String::new();
     let mut skip = 0usize;
@@ -123,7 +146,8 @@ pub async fn fetch_job_text(url: &str) -> Result<String> {
         return user(format!("The job link must start with http:// or https://. {PASTE_HINT}"));
     }
     let client = reqwest::Client::builder()
-        .user_agent("Mozilla/5.0")
+        // A full browser name: some job sites (Find a Job) never answer a short one.
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         .timeout(Duration::from_secs(15))
         .build()
         .or_else(|e| user(format!("Could not download the job page. {e}")))?;
@@ -358,6 +382,18 @@ mod tests {
         let html = "<html><head><title>x</title><style>p{}</style></head><body><script>if (a<b) {}</script>\
                     <h1>Staff&nbsp;Nurse</h1><p>Acute   ward &amp; more</p><!-- hidden --><ul><li>NMC</li></ul></body></html>";
         assert_eq!(html_to_text(html), "Staff Nurse\n\nAcute ward & more\n\nNMC");
+    }
+
+    #[test]
+    fn html_to_text_reads_main_and_skips_site_parts() {
+        let html = "<body><header><a>Jobs</a><a>Advice</a></header><main><nav>Home &gt; Jobs</nav><h1>Staff Nurse</h1>\
+                    <button>Apply</button><p>Acute ward</p><aside>Similar jobs</aside><form><select><option>Leeds</option></select></form>\
+                    </main><footer>Privacy policy</footer></body>";
+        assert_eq!(html_to_text(html), "Staff Nurse\n\nAcute ward");
+        // A whole page inside one form (ASP.NET) still reads.
+        assert_eq!(html_to_text("<body><form id=\"aspnetForm\"><h1>Staff Nurse</h1><p>Acute ward</p></form></body>"), "Staff Nurse\n\nAcute ward");
+        // No <main>: the whole body, still without menus and footers.
+        assert_eq!(html_to_text("<nav>Menu</nav><p>Staff Nurse</p><footer>x</footer>"), "Staff Nurse");
     }
 
     #[test]

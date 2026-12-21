@@ -56,6 +56,18 @@ fn every_template_typesets_and_passes_ats() {
             ));
         }
     }
+    // A long contact line (sample data) wraps between items in every template, never inside one.
+    let mut long = m.clone();
+    long["details"]["location"] = serde_json::json!("Kestrel Valley, West Yorkshire, United Kingdom");
+    long["details"]["links"] = serde_json::json!(["linkedin.com/in/priya-shah-example", "github.com/priya-shah-example"]);
+    for tpl in &compose::TEMPLATES {
+        let cv = tmp.path().join(format!("{}-long.tex", tpl.id));
+        std::fs::write(&cv, compose::cv_tex(&long, &t["selection"], t["summary"].as_str().unwrap(), &skills, tpl)).unwrap();
+        let text = pdf::text(&latex::compile(&cv).unwrap_or_else(|e| panic!("{} long contact: {e}", tpl.id))).unwrap().0;
+        for bit in ["Kestrel Valley, West Yorkshire, United Kingdom", "linkedin.com/in/priya-shah-example", "github.com/priya-shah-example", "priya.shah@example.com"] {
+            assert!(text.contains(bit), "{}: contact item split across lines or changed: {bit}", tpl.id);
+        }
+    }
     if let Some(out) = &previews {
         let html = format!(r#"<!doctype html><html lang="en"><meta charset="utf-8"><title>CV Builder templates</title>
 <style>

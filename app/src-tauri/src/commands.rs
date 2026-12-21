@@ -142,9 +142,65 @@ fn build_documents(args: &Value) -> Result<Value> {
         id => id.to_string(),
     }.as_str());
     let cv_tex = folder.join(format!("{prefix}_CV.tex"));
-    let tex = compose::cv_tex(&m, t.get("selection").unwrap_or(&empty), t.get("summary").and_then(Value::as_str).unwrap_or(""), &skills, tpl);
-    std::fs::write(&cv_tex, tex).map_err(io_err("Could not write the CV"))?;
-    let cv_pdf = latex::compile(&cv_tex).map_err(|e| UserError(format!("The CV could not be typeset: {e}")))?;
+    // "Fit on one page": typeset, and while it runs over, leave out the weakest pick and go again.
+    // The application keeps Claude's full selection; only this CV is shorter.
+    let one_page = args.get("one_page").and_then(Value::as_bool).unwrap_or(false);
+    let mut sel = t.get("selection").cloned().unwrap_or_else(|| json!({}));
+    // First it tightens the margins and lists, as a hand-made one-page CV would; only then do picks go.
+    let hide: Vec<String> = args.get("hide").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str)
+        .filter(|k| compose::OPTIONAL_SECTIONS.contains(k)).map(String::from).collect();
+    let mut compact = false;
+    let mut trimmed: Vec<compose::Trimmed> = Vec::new();
+    let summary = t.get("summary").and_then(Value::as_str).unwrap_or("");
+    let make = |sel: &Value, compact: bool| -> Result<(PathBuf, usize)> {
+        let tex = compose::cv_tex_with(&m, sel, summary, &skills, tpl, &compose::CvOptions { compact, hide: &hide });
+        std::fs::write(&cv_tex, tex).map_err(io_err("Could not write the CV"))?;
+        let pdf = latex::compile(&cv_tex).map_err(|e| UserError(format!("The CV could not be typeset: {e}")))?;
+        let n = pdf::text(&pdf)?.1;
+        Ok((pdf, n))
+    };
+    let mut cv_pdf = loop {
+        let (pdf, n) = make(&sel, compact)?;
+        if !one_page || n <= 1 {
+            break pdf;
+        }
+        if !compact {
+            compact = true;
+            continue;
+        }
+        match compose::trim_lowest(&mut sel, &m, &hide) {
+            Some(what) => trimmed.push(what),
+            None => break pdf,
+        }
+    };
+    // Dropping a whole project can leave room: put single points back, strongest first, while
+    // the CV still fits (at most 4 tries, each one a typesetting run).
+    if one_page && !trimmed.is_empty() {
+        let mut tries = 0;
+        let mut on_disk_ok = true;
+        for i in (0..trimmed.len()).rev() {
+            if tries == 4 {
+                break;
+            }
+            if !trimmed[i].restore(&mut sel) {
+                continue;
+            }
+            tries += 1;
+            let (pdf, n) = make(&sel, compact)?;
+            if n <= 1 {
+                cv_pdf = pdf;
+                on_disk_ok = true;
+                trimmed.remove(i);
+            } else {
+                trimmed[i].undo(&mut sel);
+                on_disk_ok = false;
+            }
+        }
+        if !on_disk_ok {
+            cv_pdf = make(&sel, compact)?.0;
+        }
+    }
+    let left_out = compose::left_out_list(&trimmed);
     let mut letter_pdf: Option<PathBuf> = None;
     let letter = t.get("cover_letter").and_then(Value::as_str).unwrap_or("");
     if !letter.trim().is_empty() {
@@ -165,10 +221,11 @@ fn build_documents(args: &Value) -> Result<Value> {
     let files = json!({"cv": cv_pdf.to_string_lossy(), "letter": letter_pdf.as_ref().map(|p| p.to_string_lossy())});
     let record = json!({"version": 2, "company": company, "role": role, "job_link": arg(args, "job_link"),
                         "job_description": job_text, "candidate_name": name, "created": created,
-                        "tailored": t, "template": tpl.id, "files": files, "ats": ats});
+                        "tailored": t, "template": tpl.id, "one_page": one_page, "left_out": left_out, "hide": hide, "compact": compact,
+                        "files": files, "ats": ats});
     std::fs::write(folder.join(jobs::APPLICATION_FILE), serde_json::to_string_pretty(&record).unwrap())
         .map_err(io_err("Could not save the application"))?;
-    Ok(json!({"folder": folder.to_string_lossy(), "files": files, "ats": ats, "created": created,
+    Ok(json!({"folder": folder.to_string_lossy(), "files": files, "ats": ats, "created": created, "left_out": left_out, "compact": compact,
               "pages": {"cv": pages(Some(&cv_pdf), 1000), "letter": pages(letter_pdf.as_deref(), 1000)}}))
 }
 
