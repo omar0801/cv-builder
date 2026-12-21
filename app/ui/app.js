@@ -384,7 +384,7 @@ function appFrame() {
   const nav = (screen, label, extra = "") => `<button class="nav${S.screen === screen ? " on" : ""}" data-act="screen" data-to="${screen}">${label}${extra}</button>`;
   return `<div class="shell">
     <nav class="side" aria-label="Main">
-      <div class="brand" data-tauri-drag-region><b data-tauri-drag-region>CV Builder</b></div>
+      <div class="brand" data-tauri-drag-region></div>
       ${nav("new", "New application")}
       ${nav("history", "Applications", S.apps.length ? `<span class="cnt">${S.apps.length}</span>` : "")}
       ${nav("material", "My material", S.dirty ? `<span class="cnt">Unsaved</span>` : "")}
