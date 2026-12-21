@@ -359,6 +359,25 @@ function summaryPanel() {
   </section></aside>`;
 }
 
+// ---- updates ----------------------------------------------------------------
+// The app asks GitHub for a newer release when it starts. Nothing changes until the user
+// chooses to restart; the update is checked against the app's public key before it installs.
+function updateNote() {
+  const u = S.update;
+  if (!u) return "";
+  return `<div class="update" role="status">
+    <p><b>Version ${esc(u.version)}</b> is ready.</p>
+    <button class="btn secondary sm" data-act="update-install"${u.installing ? " disabled" : ""}>${u.installing ? "Updating\u2026" : "Restart to update"}</button>
+  </div>`;
+}
+
+async function checkForUpdate() {
+  try {
+    const u = await api("update_check");
+    if (u) { S.update = u; render(focusedSelector()); }
+  } catch (e) { console.warn(e); } // offline, or GitHub not answering: try again next start
+}
+
 // ---- app mode ---------------------------------------------------------------
 function appFrame() {
   const recent = S.apps.slice(0, 6);
@@ -370,7 +389,7 @@ function appFrame() {
       ${nav("history", "Applications", S.apps.length ? `<span class="cnt">${S.apps.length}</span>` : "")}
       ${nav("material", "My material", S.dirty ? `<span class="cnt">Unsaved</span>` : "")}
       ${recent.length ? `<div class="side-h">Recent</div>${recent.map((a) => `<button class="nav sub" data-act="open-app" data-folder="${esc(a.folder)}"><span>${esc(a.company)}</span><small>${esc(a.role)}</small></button>`).join("")}` : ""}
-      <div class="side-foot">${themeSwitch()}</div>
+      <div class="side-foot">${updateNote()}${themeSwitch()}</div>
     </nav>
     <div class="main-col">${SCREENS[S.screen]()}</div>
   </div>`;
@@ -763,6 +782,13 @@ const ACTIONS = {
   },
   tab: (el) => { S.A.tab = el.dataset.to; render(); },
   "tpl-tab": (el) => { S.tplTab = el.dataset.to; render(`[data-act=tpl-tab][data-to=${el.dataset.to}]`); },
+  "update-install": async () => {
+    if (S.busy || !S.update || S.update.installing) return;
+    if (S.dirty) { toast("Save My material first, then restart to update."); return; }
+    S.update.installing = true; render("[data-act=update-install]");
+    try { await api("update_install"); } // the app restarts on success
+    catch (e) { S.update.installing = false; render(); toast(e.message); }
+  },
   "open-file": (el) => { if (el.dataset.path) api("open_path", { path: el.dataset.path }).catch((e) => toast(e.message)); },
   "open-app": (el) => run("Opening the application", async () => {
     const rec = await api("load_application", { folder: el.dataset.folder });
@@ -875,6 +901,8 @@ function windowFrame() {
   if (!window.__TAURI__) return;
   const mac = IS_MAC;
   document.documentElement.classList.add(mac ? "os-mac" : "os-win");
+  // A Mac window is transparent behind the sidebar, which shows the system's sidebar material.
+  if (mac) document.documentElement.classList.add("vibrant");
   const win = window.__TAURI__.window.getCurrentWindow();
   // Every way of closing (our button, Alt+F4, the Mac red light, the taskbar) asks first
   // when My material has unsaved changes.
@@ -950,4 +978,5 @@ function askClose() {
     S.error = "CV Builder could not start its helper. Restart the app. " + e.message;
   }
   try { render(); } catch (e) { toast(`Something went wrong: ${e.message}`); throw e; }
+  if (window.__TAURI__ && !new URLSearchParams(location.search).get("demo")) checkForUpdate();
 })();

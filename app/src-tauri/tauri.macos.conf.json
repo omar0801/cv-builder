@@ -16,6 +16,13 @@
         "trafficLightPosition": {
           "x": 20,
           "y": 30
+        },
+        "transparent": true,
+        "windowEffects": {
+          "effects": [
+            "sidebar"
+          ],
+          "state": "followsWindowActiveState"
         }
       }
     ]

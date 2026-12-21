@@ -9,6 +9,10 @@
       const choice = this.get();
       const dark = choice === "dark" || (choice === "auto" && media.matches);
       document.documentElement.dataset.theme = dark ? "dark" : "light";
+      // On a Mac the window's appearance sets the sidebar material, so it follows the choice.
+      if (/Mac/.test(navigator.platform) && window.__TAURI__) {
+        window.__TAURI__.window.getCurrentWindow().setTheme(choice === "auto" ? null : choice).catch(() => {});
+      }
     },
   };
   media.addEventListener("change", () => window.cvbTheme.apply());

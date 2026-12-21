@@ -1,6 +1,6 @@
 [package]
 name = "cv-builder"
-version = "2.0.0"
+version = "2.1.0"
 description = "CV Builder: tailored CVs and cover letters"
 edition = "2021"
 default-run = "cv-builder"
@@ -8,7 +8,7 @@ default-run = "cv-builder"
 # The browser dev server (src/bin/devserver.rs) is for development only, so app builds
 # leave it out: cargo run --features devserver --bin devserver
 [features]
-devserver = []
+devserver = ["dep:tiny_http"]
 
 [[bin]]
 name = "cv-builder"
@@ -23,7 +23,8 @@ required-features = ["devserver"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["macos-private-api"] }
+tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["sync", "rt-multi-thread", "macros"] }
@@ -42,7 +43,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 html-escape = "0.2"
 keyring = { version = "3", features = ["windows-native", "apple-native"] }
 dirs = "6"
-tiny_http = "0.12"
+tiny_http = { version = "0.12", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

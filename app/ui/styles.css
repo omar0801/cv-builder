@@ -371,3 +371,20 @@ button { cursor: pointer; }
 .dialog-acts .quiet { margin-right: auto; }
 @keyframes fade { from { opacity: 0; } }
 :root[data-theme="dark"] .dialog-back { background: rgba(0, 0, 0, .55); }
+
+/* ---- update note (sidebar foot) ---- */
+.update { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-bottom: 14px; padding: 10px 12px; border-radius: var(--radius); background: var(--accent-tint); box-shadow: 0 0 0 1px var(--accent-line); }
+.update p { margin: 0; font-size: 13px; color: var(--ink-2); }
+.update b { color: var(--ink); }
+
+/* ---- Mac: Apple's system font, and the sidebar shows the system's sidebar material ----
+   The window is transparent; everything except the sidebar keeps a solid page behind it. */
+:root.os-mac { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-feature-settings: normal; }
+:root.vibrant { --side-glass: rgba(255, 255, 255, .32); --side-line: rgba(10, 37, 64, .1); }
+:root.vibrant[data-theme="dark"] { --side-glass: rgba(17, 28, 45, .5); --side-line: rgba(0, 0, 0, .45); }
+:root.vibrant, .vibrant body { background: transparent; }
+.vibrant .frame, .vibrant .main-col { background: var(--page); }
+.vibrant .side { background: var(--side-glass); border-right-color: var(--side-line); }
+.vibrant .side .nav:not(.on):hover { background: var(--wash); }
+.vibrant .side .nav .cnt { background: var(--wash); }
+.vibrant .side .theme button[aria-pressed="true"] { background: var(--surface); }

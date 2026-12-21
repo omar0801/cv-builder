@@ -1,16 +1,51 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "CV Builder",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "identifier": "com.cvbuilder.app",
-  "build": { "frontendDist": "../ui" },
+  "build": {
+    "frontendDist": "../ui"
+  },
   "app": {
     "withGlobalTauri": true,
     "windows": [
-      { "label": "main", "title": "CV Builder", "width": 1360, "height": 880, "minWidth": 960, "minHeight": 640,
-        "center": true, "dragDropEnabled": false, "backgroundColor": "#F6F8FA" }
+      {
+        "label": "main",
+        "title": "CV Builder",
+        "width": 1360,
+        "height": 880,
+        "minWidth": 960,
+        "minHeight": 640,
+        "center": true,
+        "dragDropEnabled": false,
+        "backgroundColor": "#F6F8FA"
+      }
     ],
-    "security": { "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src ipc: http://ipc.localhost" }
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src ipc: http://ipc.localhost"
+    },
+    "macOSPrivateApi": true
   },
-  "bundle": { "active": false, "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"] }
+  "bundle": {
+    "active": false,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA2ODdGMjhFRjNCREU2OTYKUldTVzVyM3pqdktIQnZhY3lheXlSeHhQc1I1Y1FtNk95TEFLcDFvcnBGY0JSZm9uSlBoRE5GT2MK",
+      "endpoints": [
+        "https://github.com/omar0801/cv-project-dynamic/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
 }
