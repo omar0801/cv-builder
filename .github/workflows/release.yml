@@ -23,16 +23,13 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: app/src-tauri
       - name: Version
         run: |
-          v="$(python -c "import json; print(json.load(open('app/src-tauri/tauri.conf.json'))['version'])")"
+          v="$(jq -r .version app/src-tauri/tauri.conf.json)"
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             [[ "${GITHUB_REF_NAME#v}" == "$v" ]] || { echo "Tag $GITHUB_REF_NAME does not match version $v in tauri.conf.json"; exit 1; }
           else
@@ -40,9 +37,7 @@ jobs:
           fi
           echo "CVB_VERSION=$v" >> "$GITHUB_ENV"
       - name: Fetch Tectonic and PDFium
-        run: |
-          python scripts/fetch_tectonic.py --target windows-x86_64
-          python scripts/fetch_pdfium.py --target windows-x86_64
+        run: scripts/fetch-engines.sh windows-x86_64
       - name: Tests (unit, end to end, every template)
         working-directory: app/src-tauri
         env:
@@ -101,16 +96,13 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: app/src-tauri
       - name: Version
         run: |
-          v="$(python -c "import json; print(json.load(open('app/src-tauri/tauri.conf.json'))['version'])")"
+          v="$(jq -r .version app/src-tauri/tauri.conf.json)"
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             [[ "${GITHUB_REF_NAME#v}" == "$v" ]] || { echo "Tag $GITHUB_REF_NAME does not match version $v in tauri.conf.json"; exit 1; }
           else
@@ -118,11 +110,7 @@ jobs:
           fi
           echo "CVB_VERSION=$v" >> "$GITHUB_ENV"
       - name: Fetch Tectonic and PDFium
-        run: |
-          python -m pip install certifi
-          python scripts/fetch_tectonic.py --target ${{ matrix.target }}
-          python scripts/fetch_pdfium.py --target ${{ matrix.target }}
-          chmod +x vendor/tectonic/tectonic
+        run: scripts/fetch-engines.sh ${{ matrix.target }}
       - name: Tests (unit, end to end, every template)
         working-directory: app/src-tauri
         env:
@@ -142,6 +130,11 @@ jobs:
             archs="$(lipo -archs "$f")"; echo "$f: $archs"
             [[ " $archs " == *" ${{ matrix.arch }} "* ]] || { echo "wrong architecture"; exit 1; }
           done
+      - name: Check everything in the app is signed (macOS 26 will not load unsigned code)
+        run: |
+          app="app/src-tauri/target/release/bundle/macos/CV Builder.app"
+          codesign --verify --strict --verbose=2 "$app/Contents/Resources/tectonic/tectonic" "$app/Contents/Resources/pdfium/libpdfium.dylib"
+          codesign --verify --deep --strict --verbose=2 "$app"
       - name: Self-test the bundled app (finds its engines, typesets and reads a CV)
         run: |
           "$CVB_EXE" --self-test
