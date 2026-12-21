@@ -227,7 +227,7 @@ material, pick a template), then New application (job, match, documents), Applic
 
 - **Engines for development:** `python scripts/fetch_tectonic.py` and `python scripts/fetch_pdfium.py`
   put Tectonic and PDFium in `vendor/` (each checked against its published SHA-256).
-- **Try it in a browser:** `cd app/src-tauri && cargo run --bin devserver`, then open http://127.0.0.1:5180/.
+- **Try it in a browser:** `cd app/src-tauri && cargo run --features devserver --bin devserver`, then open http://127.0.0.1:5180/.
   Add `?demo=review` (or `import`, `import-chat`, `more`, `template`, `done`, `job`, `match`, `docs`,
   `history`, `material`) to see a step with sample data.
 - **Run the window:** install Rust and, on Windows, MinGW (WinLibs) or the Visual Studio C++ tools. Then:

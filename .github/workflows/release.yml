@@ -1,8 +1,9 @@
-# Builds the Windows installer and the macOS disk images, and publishes them as a
-# GitHub Release when a version tag is pushed:
-#   git tag v1.0.0 && git push origin v1.0.0
-# Pull requests, and "Run workflow" on the Actions tab, build and test everything
-# without publishing.
+# Builds CV Builder (the Tauri app in app/) for Windows and macOS, tests it, and publishes
+# a GitHub Release when a version tag is pushed:
+#   git tag v2.0.0 && git push origin v2.0.0
+# The tag must match "version" in app/src-tauri/tauri.conf.json, and the release text comes
+# from .github/release-notes/<tag>.md. The release is made as a draft, to check and publish.
+# Pull requests, and "Run workflow" on the Actions tab, build and test without publishing.
 name: Release
 
 on:
@@ -15,59 +16,67 @@ permissions:
   contents: write
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-      - name: Unit tests
-        run: python -m unittest discover -s tests -v
-
   windows:
-    needs: test
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
       - name: Version
-        shell: bash
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0-dev"; fi
+          v="$(python -c "import json; print(json.load(open('app/src-tauri/tauri.conf.json'))['version'])")"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            [[ "${GITHUB_REF_NAME#v}" == "$v" ]] || { echo "Tag $GITHUB_REF_NAME does not match version $v in tauri.conf.json"; exit 1; }
+          else
+            v="$v-dev"
+          fi
           echo "CVB_VERSION=$v" >> "$GITHUB_ENV"
-      - name: Install build tools
+      - name: Fetch Tectonic and PDFium
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-build.txt
-      - name: Fetch Tectonic
-        run: python scripts/fetch_tectonic.py --target windows-x86_64
-      - name: Build app
-        run: pyinstaller --noconfirm app.spec
-      - name: Smoke test (bundled Tectonic makes both PDFs)
-        run: python scripts/smoke_test.py dist\CVBuilder\_internal\tectonic\tectonic.exe
-      - name: Self-test the built app (AI libraries, keychain, engine)
+          python scripts/fetch_tectonic.py --target windows-x86_64
+          python scripts/fetch_pdfium.py --target windows-x86_64
+      - name: Tests (unit, end to end, every template)
+        working-directory: app/src-tauri
+        env:
+          CVB_ROOT: ${{ github.workspace }}
+        run: cargo test
+      - name: Build the app
+        working-directory: app/src-tauri
+        run: npx --yes @tauri-apps/cli@2 build --no-bundle
+      - name: Stage the app with its engines
+        run: |
+          mkdir -p dist/CVBuilder/tectonic dist/CVBuilder/pdfium
+          cp app/src-tauri/target/release/cv-builder.exe dist/CVBuilder/CVBuilder.exe
+          cp vendor/tectonic/tectonic.exe dist/CVBuilder/tectonic/
+          cp vendor/pdfium/bin/pdfium.dll dist/CVBuilder/pdfium/
+          cp -r vendor/pdfium/licenses dist/CVBuilder/pdfium/
+      - name: Self-test the staged app (finds its engines, typesets and reads a CV)
         shell: pwsh
         run: |
           $p = Start-Process -FilePath dist\CVBuilder\CVBuilder.exe -ArgumentList "--self-test" -Wait -PassThru
           Get-Content self-test.txt
           if ($p.ExitCode -ne 0) { exit 1 }
-      - name: Install Inno Setup
+      - name: Download the WebView2 installer (checked to be signed by Microsoft)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile dist\MicrosoftEdgeWebview2Setup.exe
+          $sig = Get-AuthenticodeSignature dist\MicrosoftEdgeWebview2Setup.exe
+          if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "O=Microsoft Corporation") { Write-Error "Unexpected signature: $($sig.Status) $($sig.SignerCertificate.Subject)"; exit 1 }
+      - name: Build the installer
         shell: pwsh
         run: |
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and
               -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
             choco install innosetup -y --no-progress
           }
-      - name: Build installer
-        shell: pwsh
-        run: |
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
           & $iscc /Q "/DMyAppVersion=$env:CVB_VERSION" installer\windows\CVBuilder.iss
@@ -79,45 +88,71 @@ jobs:
           if-no-files-found: error
 
   macos:
-    needs: test
     strategy:
       fail-fast: false
       matrix:
         include:
           - runner: macos-15        # Apple silicon
             arch: arm64
+            target: macos-arm64
           - runner: macos-15-intel  # Intel; GitHub supports it until autumn 2027
             arch: x86_64
+            target: macos-x86_64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
       - name: Version
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0-dev"; fi
+          v="$(python -c "import json; print(json.load(open('app/src-tauri/tauri.conf.json'))['version'])")"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            [[ "${GITHUB_REF_NAME#v}" == "$v" ]] || { echo "Tag $GITHUB_REF_NAME does not match version $v in tauri.conf.json"; exit 1; }
+          else
+            v="$v-dev"
+          fi
           echo "CVB_VERSION=$v" >> "$GITHUB_ENV"
-      - name: Install build tools
+      - name: Fetch Tectonic and PDFium
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-build.txt
-      - name: Build app and disk image
-        run: ./build_mac.sh "$CVB_VERSION"
+          python -m pip install certifi
+          python scripts/fetch_tectonic.py --target ${{ matrix.target }}
+          python scripts/fetch_pdfium.py --target ${{ matrix.target }}
+          chmod +x vendor/tectonic/tectonic
+      - name: Tests (unit, end to end, every template)
+        working-directory: app/src-tauri
+        env:
+          CVB_ROOT: ${{ github.workspace }}
+        run: cargo test
+      - name: Build the app and disk image
+        working-directory: app/src-tauri
+        run: npx --yes @tauri-apps/cli@2 build --bundles app,dmg
       - name: Check the app is built for ${{ matrix.arch }}
         run: |
-          for f in dist/CVBuilder.app/Contents/MacOS/CVBuilder dist/CVBuilder.app/Contents/Frameworks/tectonic/tectonic; do
+          app="app/src-tauri/target/release/bundle/macos/CV Builder.app"
+          exe="$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")"
+          ls "$app/Contents/MacOS"
+          [[ "$(ls "$app/Contents/MacOS" | wc -l)" -eq 1 ]] || { echo "only the app itself belongs in Contents/MacOS"; exit 1; }
+          echo "CVB_EXE=$exe" >> "$GITHUB_ENV"
+          for f in "$exe" "$app/Contents/Resources/tectonic/tectonic" "$app/Contents/Resources/pdfium/libpdfium.dylib"; do
             archs="$(lipo -archs "$f")"; echo "$f: $archs"
             [[ " $archs " == *" ${{ matrix.arch }} "* ]] || { echo "wrong architecture"; exit 1; }
           done
-          ls dist/CVBuilder-*-${{ matrix.arch }}.dmg
-      - name: Smoke test (bundled Tectonic makes both PDFs)
-        run: python scripts/smoke_test.py dist/CVBuilder.app/Contents/Frameworks/tectonic/tectonic
-      - name: Self-test the built app (AI libraries, keychain, engine)
-        run: dist/CVBuilder.app/Contents/MacOS/CVBuilder --self-test
+      - name: Self-test the bundled app (finds its engines, typesets and reads a CV)
+        run: |
+          "$CVB_EXE" --self-test
+      - name: Name the disk image
+        run: |
+          mkdir -p dist
+          cp app/src-tauri/target/release/bundle/dmg/*.dmg "dist/CVBuilder-$CVB_VERSION-${{ matrix.arch }}.dmg"
+          ls -l dist
       - uses: actions/upload-artifact@v7
         with:
-          name: macos-${{ matrix.runner }}
+          name: macos-${{ matrix.arch }}
           path: dist/*.dmg
           if-no-files-found: error
 
@@ -126,17 +161,14 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: out
           merge-multiple: true
       - uses: softprops/action-gh-release@v3
         with:
+          draft: true
           files: out/*
+          body_path: .github/release-notes/${{ github.ref_name }}.md
           generate_release_notes: true
-          body: |
-            **Windows:** download `CVBuilder-Setup-*.exe` and run it.
-            **Mac:** download the `.dmg` for your Mac (`arm64` for Apple chips such as M1 to M4, `x86_64` for Intel), open it and drag CV Builder to Applications.
-
-            The first PDF you build downloads about 40 MB of LaTeX files, so it needs internet once.
-            The apps are not code-signed yet: Windows may say "Windows protected your PC" (click More info, then Run anyway), and on a Mac right-click the app and choose Open the first time.

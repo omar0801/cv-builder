@@ -14,6 +14,17 @@ async fn call(cmd: String, args: Value) -> Value {
 }
 
 fn main() {
+    // `--self-test`: check this build can typeset and read a CV, write self-test.txt in the
+    // current folder (a Windows app has no console) and exit 0 or 1. Used by the release build.
+    if std::env::args().any(|a| a == "--self-test") {
+        let (text, code) = match cv_builder::selftest::run() {
+            Ok(log) => (log, 0),
+            Err(e) => (format!("FAILED: {e}"), 1),
+        };
+        println!("{text}");
+        let _ = std::fs::write("self-test.txt", format!("{text}\n"));
+        std::process::exit(code);
+    }
     let builder = tauri::Builder::default();
     // Windows 11: hovering our maximise button shows the Snap Layouts flyout.
     #[cfg(windows)]

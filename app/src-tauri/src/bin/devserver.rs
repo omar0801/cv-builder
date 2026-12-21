@@ -1,6 +1,6 @@
 //! Run the window's pages in any browser, against the real back end, without Tauri.
 //!
-//!     cargo run --bin devserver [port]      then open http://127.0.0.1:5180/
+//!     cargo run --features devserver --bin devserver [port]      then open http://127.0.0.1:5180/
 //!     http://127.0.0.1:5180/?demo=review     a step filled with sample data (Priya Shah, a nurse)
 //!
 //! For development and screenshots only. Data goes to CVB_ROOT (the repository by default).
