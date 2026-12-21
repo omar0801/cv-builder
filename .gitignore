@@ -9,11 +9,6 @@ jobs/
 *.fls
 *.fdb_latexmk
 *.synctex.gz
-__pycache__/
-*.spec
-!app.spec
-venv
-.gitignore
 settings.json
 vendor/
 app/src-tauri/target/

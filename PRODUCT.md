@@ -10,11 +10,7 @@ web
 
 ## Stack
 
-Decided: Tauri (Rust) desktop shell with an HTML/CSS interface. The existing Python back end (template filling, LaTeX compilation with the bundled Tectonic engine, the Claude integration, job folders and history) is kept and runs as a bundled helper the shell calls.
-
-Open: how the shell and the Python helper talk (a small local command protocol or a sidecar process per request), and whether Tectonic is later called from Rust directly instead of through Python.
-
-The current Python/Tkinter interface (`src/ui.py` and friends) stays the shipping app until the new one reaches parity.
+Tauri (Rust) desktop app with an HTML/CSS interface. Everything runs in Rust: reading CVs (PDFium), Claude (the `anthropic` Rust SDK), writing the LaTeX, typesetting with the bundled Tectonic, the ATS check and the application history. The earlier Python/Tkinter app (1.0) was replaced by 2.0 and removed.
 
 ## Users
 
@@ -64,7 +60,7 @@ Four things together, which neither a Word template nor a general chatbot gives:
 ## Evidence on Hand
 
 - No testimonials, user counts, reviews or press. Do not invent any.
-- The bundled templates and project library are placeholders (`modules/`, `base/`).
+- The five CV templates are built in (`app/src-tauri/src/compose.rs`). Users bring their own material by importing a CV; there is no bundled sample material beyond the fictional test CV.
 - Real screenshots of the current app can be taken; real generated PDFs exist only from test data.
 
 ## Product Principles

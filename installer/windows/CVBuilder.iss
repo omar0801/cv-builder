@@ -31,7 +31,7 @@ OutputBaseFilename=CVBuilder-Setup-{#MyAppVersion}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-SetupIconFile=..\..\assets\CVBuilder.ico
+SetupIconFile=..\..\app\src-tauri\icons\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
 
