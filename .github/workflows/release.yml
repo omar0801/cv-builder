@@ -116,7 +116,22 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
-        run: npx --yes @tauri-apps/cli@2 build --bundles app,dmg
+        # Making the disk image sometimes fails on GitHub's Macs because the temporary disk is still
+        # in use ("Resource busy"). Only that failure is tried again, up to 3 times in all.
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/bundle.log"
+          for try in 1 2 3; do
+            if npx --yes @tauri-apps/cli@2 build --bundles app,dmg 2>&1 | tee "$log"; then exit 0; fi
+            grep -q "Resource busy" "$log" || exit 1
+            echo "::warning::The disk image step found its disk busy (try $try of 3)"
+            sleep 15
+            for v in "/Volumes/CV Builder"* /Volumes/dmg.*; do
+              if [ -d "$v" ]; then hdiutil detach "$v" -force || true; fi
+            done
+            rm -rf target/release/bundle/dmg
+          done
+          exit 1
       - name: Check the app is built for ${{ matrix.arch }}
         run: |
           app="app/src-tauri/target/release/bundle/macos/CV Builder.app"
