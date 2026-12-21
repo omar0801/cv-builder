@@ -101,6 +101,16 @@ else
   echo "Tectonic $stamp saved to $dest/$tectonic_exe"
 fi
 
+# macOS refuses to load unsigned code (macOS 26 even inside a signed app), and both
+# downloads come unsigned for Intel: sign them ad hoc, as the app itself is.
+sign_for_mac() {
+  if [[ "$target" == macos-* && "$(uname -s)" == Darwin ]] && ! codesign --verify "$1" 2>/dev/null; then
+    codesign --force --sign - "$1"
+    echo "Signed $1 (ad hoc)"
+  fi
+}
+sign_for_mac "$VENDOR/tectonic/$tectonic_exe"
+
 # PDFium
 if [[ -z "$pdfium_asset" ]]; then
   echo "No PDFium build listed for $target: skipped"
@@ -123,3 +133,4 @@ else
   echo "$stamp" > "$dest/VERSION"
   echo "PDFium $stamp saved to $dest/$pdfium_lib"
 fi
+sign_for_mac "$dest/$pdfium_lib"

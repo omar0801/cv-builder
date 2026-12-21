@@ -130,6 +130,11 @@ jobs:
             archs="$(lipo -archs "$f")"; echo "$f: $archs"
             [[ " $archs " == *" ${{ matrix.arch }} "* ]] || { echo "wrong architecture"; exit 1; }
           done
+      - name: Check everything in the app is signed (macOS 26 will not load unsigned code)
+        run: |
+          app="app/src-tauri/target/release/bundle/macos/CV Builder.app"
+          codesign --verify --strict --verbose=2 "$app/Contents/Resources/tectonic/tectonic" "$app/Contents/Resources/pdfium/libpdfium.dylib"
+          codesign --verify --deep --strict --verbose=2 "$app"
       - name: Self-test the bundled app (finds its engines, typesets and reads a CV)
         run: |
           "$CVB_EXE" --self-test
