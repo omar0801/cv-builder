@@ -43,6 +43,11 @@ fn key_entry() -> Option<keyring::Entry> {
     None
 }
 
+/// Whether this system has a keychain the key can be saved in.
+pub fn keychain_available() -> bool {
+    key_entry().is_some()
+}
+
 /// The saved key, else the ANTHROPIC_API_KEY environment variable, else "".
 pub fn get_api_key() -> String {
     if let Some(key) = key_entry().and_then(|e| e.get_password().ok()).filter(|k| !k.is_empty()) {

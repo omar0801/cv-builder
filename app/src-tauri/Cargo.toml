@@ -1,9 +1,23 @@
 [package]
 name = "cv-builder"
-version = "2.0.0-dev"
+version = "2.0.0"
 description = "CV Builder: tailored CVs and cover letters"
 edition = "2021"
 default-run = "cv-builder"
+
+# The browser dev server (src/bin/devserver.rs) is for development only, so app builds
+# leave it out: cargo run --features devserver --bin devserver
+[features]
+devserver = []
+
+[[bin]]
+name = "cv-builder"
+path = "src/main.rs"
+
+[[bin]]
+name = "devserver"
+path = "src/bin/devserver.rs"
+required-features = ["devserver"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
