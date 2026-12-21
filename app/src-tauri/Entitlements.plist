@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The app is signed ad hoc with the hardened runtime. Its bundled Tectonic and PDFium are
+     signed ad hoc too, so they carry no developer (team) ID, and library validation would stop
+     the app loading PDFium on macOS 26. This lets it load its own bundled libraries. -->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+</dict>
+</plist>

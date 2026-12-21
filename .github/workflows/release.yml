@@ -133,6 +133,8 @@ jobs:
           app="app/src-tauri/target/release/bundle/macos/CV Builder.app"
           codesign --verify --strict --verbose=2 "$app/Contents/Resources/tectonic/tectonic" "$app/Contents/Resources/pdfium/libpdfium.dylib"
           codesign --verify --deep --strict --verbose=2 "$app"
+          # macOS 26 loads ad hoc signed libraries into a hardened app only with this entitlement
+          codesign -d --entitlements - --xml "$app" | grep -q disable-library-validation || { echo "missing the library validation entitlement"; exit 1; }
       - name: Self-test the bundled app (finds its engines, typesets and reads a CV)
         run: |
           "$CVB_EXE" --self-test
