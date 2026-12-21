@@ -51,6 +51,48 @@ async fn update_install(app: &AppHandle) -> Result<Value, String> {
     app.restart();
 }
 
+/// An empty toolbar on the Mac window. macOS gives windows with one the rounder corners, larger
+/// window buttons and 52px top row of its own apps, such as System Settings.
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::ptr::NonNull;
+
+    use block2::RcBlock;
+    use objc2::{rc::Retained, MainThreadMarker};
+    use objc2_app_kit::{
+        NSTitlebarSeparatorStyle, NSToolbar, NSWindow, NSWindowDidExitFullScreenNotification, NSWindowToolbarStyle,
+        NSWindowWillEnterFullScreenNotification,
+    };
+    use objc2_foundation::{NSNotification, NSNotificationCenter};
+
+    pub fn add_toolbar(window: &tauri::WebviewWindow) {
+        let (Some(mtm), Ok(ptr)) = (MainThreadMarker::new(), window.ns_window()) else { return };
+        // SAFETY: Tauri answers its live NSWindow, and this is the main thread.
+        let Some(win) = (unsafe { Retained::retain(ptr.cast::<NSWindow>()) }) else { return };
+        win.setToolbarStyle(NSWindowToolbarStyle::Unified);
+        win.setTitlebarSeparatorStyle(NSTitlebarSeparatorStyle::None);
+        win.setToolbar(Some(&NSToolbar::new(mtm)));
+
+        // In full screen a toolbar is an empty bar over the page, so it goes for that time. It comes
+        // back only once the window has finished leaving: during the animation macOS crashes.
+        let center = NSNotificationCenter::defaultCenter();
+        // SAFETY: AppKit posts both on the main thread. The window lives as long as the app, so the
+        // observers are never removed and the blocks may hold on to it.
+        unsafe {
+            let w = win.clone();
+            let enter = RcBlock::new(move |_: NonNull<NSNotification>| w.setToolbar(None));
+            center.addObserverForName_object_queue_usingBlock(Some(NSWindowWillEnterFullScreenNotification), Some(&win), None, &enter);
+            let w = win.clone();
+            let exit = RcBlock::new(move |_: NonNull<NSNotification>| {
+                if let Some(mtm) = MainThreadMarker::new() {
+                    w.setToolbar(Some(&NSToolbar::new(mtm)));
+                }
+            });
+            center.addObserverForName_object_queue_usingBlock(Some(NSWindowDidExitFullScreenNotification), Some(&win), None, &exit);
+        }
+    }
+}
+
 fn main() {
     // `--self-test`: check this build can typeset and read a CV, write self-test.txt in the
     // current folder (a Windows app has no console) and exit 0 or 1. Used by the release build.
@@ -71,6 +113,13 @@ fn main() {
         .manage(PendingUpdate::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![call])
+        .setup(|_app| {
+            #[cfg(target_os = "macos")]
+            if let Some(window) = _app.get_webview_window("main") {
+                mac::add_toolbar(&window);
+            }
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("CV Builder could not start");
 }

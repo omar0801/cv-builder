@@ -13,10 +13,6 @@
         "backgroundColor": "#F6F8FA",
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": {
-          "x": 19,
-          "y": 24
-        },
         "transparent": true,
         "windowEffects": {
           "effects": [

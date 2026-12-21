@@ -479,10 +479,10 @@ button { cursor: pointer; }
   --accent-line: color-mix(in srgb, var(--accent) 35%, transparent); --selection: color-mix(in srgb, var(--accent) 24%, transparent);
   --ring: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
   --brand: #635BFF; --brand-hover: #5248F0; --brand-press: #463CDB;
-  --card-shadow: none; --control-shadow: 0 0 0 .5px rgba(0, 0, 0, .2), 0 .5px 1px rgba(0, 0, 0, .08);
+  --card-shadow: none; --control-shadow: 0 0 0 1px rgba(0, 0, 0, .15);
   --pill: var(--accent-tint); --pill-line: transparent;
   --placeholder: #737378; --row-hover: rgba(0, 0, 0, .03); --wash: rgba(0, 0, 0, .05); --wash-press: rgba(0, 0, 0, .1); --toast: #1D1D1F;
-  --radius: 12px; --radius-sm: 7px;
+  --radius: 12px; --radius-sm: 7px; /* outlines are whole pixels: half ones break up on a non-Retina screen */
   --side-glass: rgba(255, 255, 255, .34); --side-edge: rgba(0, 0, 0, .08);
 }
 :root.os-mac[data-theme="dark"] {
@@ -494,10 +494,10 @@ button { cursor: pointer; }
   --accent-tint: color-mix(in srgb, var(--accent) 24%, transparent); --accent-ink: color-mix(in srgb, var(--accent) 60%, white);
   --accent-line: color-mix(in srgb, var(--accent) 45%, transparent); --selection: color-mix(in srgb, var(--accent) 40%, transparent);
   --brand-hover: #736CFF; --brand-press: #5850F0;
-  --control-shadow: 0 0 0 .5px rgba(255, 255, 255, .16), 0 .5px 1px rgba(0, 0, 0, .3);
+  --control-shadow: 0 0 0 1px rgba(255, 255, 255, .16);
   --placeholder: #98989D; --row-hover: rgba(255, 255, 255, .04); --wash: rgba(255, 255, 255, .08); --wash-press: rgba(255, 255, 255, .14); --toast: #3A3A3C;
   --side-glass: rgba(30, 30, 30, .45); --side-edge: rgba(255, 255, 255, .1);
-  --paper-shadow: 0 0 0 .5px rgba(0, 0, 0, .5), 0 4px 14px rgba(0, 0, 0, .45);
+  --paper-shadow: 0 0 0 1px rgba(0, 0, 0, .4), 0 4px 14px rgba(0, 0, 0, .45);
 }
 /* The user's own accent colour, where this WebKit knows it. */
 @supports (color: -apple-system-control-accent) { :root.os-mac { --sys-accent: -apple-system-control-accent; } }
@@ -534,7 +534,7 @@ button { cursor: pointer; }
 .vibrant .frame, .vibrant .main-col { background: var(--page); }
 .vibrant .side {
   margin: 8px 0 8px 8px; height: calc(var(--vh) - 16px); padding: 0 10px 12px;
-  border-right: 0; border-radius: 16px; background: var(--side-glass);
+  border-right: 0; border-radius: 18px; background: var(--side-glass);
   box-shadow: inset 0 0 0 1px var(--side-edge), 0 0 0 48px var(--page);
 }
 .vibrant .side .brand { height: 44px; margin: 0 -10px; }
