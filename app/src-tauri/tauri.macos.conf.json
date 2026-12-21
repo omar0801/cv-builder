@@ -19,5 +19,21 @@
         }
       }
     ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "resources": {
+      "../../vendor/tectonic/tectonic": "tectonic/tectonic",
+      "../../vendor/pdfium/lib/libpdfium.dylib": "pdfium/libpdfium.dylib",
+      "../../vendor/pdfium/licenses/": "pdfium/licenses/"
+    },
+    "macOS": {
+      "signingIdentity": "-",
+      "minimumSystemVersion": "11.0"
+    }
   }
 }

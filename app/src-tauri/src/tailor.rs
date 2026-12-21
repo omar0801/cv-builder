@@ -1,0 +1,351 @@
+//! Match a job ad to the user's material: what Claude picks, and why.
+//!
+//! Claude sees the material as a numbered library (E1, E1.2, P1 ...) and the job ad, and returns
+//! the ad's requirements with evidence, the achievements to show for each role, projects and
+//! volunteering worth including, skills (only from the library), a summary and a cover letter.
+//! Everything it returns is checked against the library here, so nothing invented reaches a CV.
+
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+
+use crate::ai::{self, clean};
+use crate::{char_len, take_chars, user, Result};
+
+const PREFIX: [(&str, &str, &str); 3] =
+    [("experience", "E", "ROLES"), ("projects", "P", "PROJECTS"), ("volunteering", "V", "VOLUNTEERING")];
+
+pub const SYSTEM_PROMPT: &str = "You help a job seeker tailor their CV and cover letter to one job ad, in any role or industry.
+
+You receive their material as a numbered library: roles (E1, E2 ...), projects (P1 ...) and volunteering (V1 ...), each with numbered achievements (E1.1, E1.2 ...), plus education (D1 ...), skills (K1 ...), certifications (C1 ...) and languages (L1 ...). Return:
+
+1. requirements: the 5 to 10 things the ad asks for most, in the ad's order of importance. For each: text (a short phrase, under 10 words), terms (up to 3 keywords an applicant tracking system would search for: the names of tools, skills, qualifications or job titles, one or two words each, spelled exactly as in the ad, such as \"Verilog\", \"PCIe\" or \"NMC\"; never general words such as communication, timing or teamwork, and empty when the requirement has no such keyword), status (\"met\" when the library clearly shows it, \"partial\" when it shows something close, \"missing\" when nothing does), evidence (ids of achievements, education, skills, certifications or languages that show it, empty when missing).
+2. experience: one entry per role in the library, in the library's order. For each, id and achievements: the ids of the 2 to 5 achievements that best fit this job, strongest first. Older or less relevant roles get fewer. Every role keeps at least one.
+3. projects and volunteering: only items that help for this job, with their best achievements. Empty lists are fine.
+4. skills: up to 15 skills copied exactly from the library's skills list (the text, not the id), most relevant first.
+5. summary: 2 to 3 sentences, 35 to 70 words, CV style without \"I\" (for example \"Staff nurse with ...\"). It may only state facts in the library.
+6. cover_letter: the body of the letter, 3 or 4 short paragraphs, 180 to 300 words, separated by a blank line. No greeting and no sign-off (the template adds \"Dear Hiring Manager,\" and \"Kind regards\"). Name the company and the role, and connect specific requirements to specific achievements. End with one short closing paragraph.
+7. notes: one or two sentences for the job seeker about the biggest gap, and how to address it honestly. Empty if there is no real gap.
+
+Rules:
+- Use only facts in the library. Never invent employers, dates, qualifications, skills, numbers or results. Do not claim a missing requirement; the cover letter may say the person is keen to learn it.
+- Use only ids that are in the library.
+- Match the spelling of the ad (British or American English).
+- Write plainly and specifically. Avoid cliches such as \"I am writing to express my interest\", \"passionate\", \"dynamic\", \"leverage\" and \"synergy\".
+- Never use em dashes or en dashes. Use commas, full stops, colons or brackets instead.";
+
+pub const CHAT_FORMAT: &str = r#"Reply with only a JSON object in a ```json code block, with exactly these keys:
+{"requirements": [{"text": "", "terms": [""], "status": "met", "evidence": ["E1.2"]}],
+ "experience": [{"id": "E1", "achievements": ["E1.2", "E1.1"]}],
+ "projects": [], "volunteering": [], "skills": [""],
+ "summary": "", "cover_letter": "", "notes": ""}
+Use \n\n inside cover_letter to separate paragraphs."#;
+
+#[derive(Serialize, Deserialize, schemars::JsonSchema, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    Met,
+    Partial,
+    Missing,
+}
+
+#[derive(Serialize, Deserialize, schemars::JsonSchema, Clone)]
+pub struct Requirement {
+    pub text: String,
+    #[serde(default)]
+    pub terms: Vec<String>,
+    pub status: Status,
+    #[serde(default)]
+    pub evidence: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, schemars::JsonSchema, Clone)]
+pub struct Pick {
+    /// Item id, e.g. E1
+    pub id: String,
+    /// Achievement ids, strongest first, e.g. E1.2
+    #[serde(default)]
+    pub achievements: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, schemars::JsonSchema, Clone)]
+pub struct Tailored {
+    pub requirements: Vec<Requirement>,
+    pub experience: Vec<Pick>,
+    #[serde(default)]
+    pub projects: Vec<Pick>,
+    #[serde(default)]
+    pub volunteering: Vec<Pick>,
+    #[serde(default)]
+    pub skills: Vec<String>,
+    pub summary: String,
+    pub cover_letter: String,
+    #[serde(default)]
+    pub notes: String,
+}
+
+/// Where an id points: section, entry id (None for list items), achievement or list index.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ref {
+    pub section: String,
+    pub entry: Option<String>,
+    pub index: Option<usize>,
+}
+
+fn s<'a>(v: &'a Value, k: &str) -> &'a str {
+    v.get(k).and_then(Value::as_str).unwrap_or("")
+}
+
+fn list<'a>(v: &'a Value, k: &str) -> &'a [Value] {
+    v.get(k).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
+}
+
+fn dates(e: &Value) -> String {
+    match (s(e, "start"), s(e, "end")) {
+        ("", "") => String::new(),
+        (a, "") | ("", a) => format!(" ({a})"),
+        (a, b) => format!(" ({a} to {b})"),
+    }
+}
+
+fn org(e: &Value) -> String {
+    match s(e, "organisation") {
+        "" => String::new(),
+        o => format!(", {o}"),
+    }
+}
+
+/// The material as numbered text, and a map from each id to what it points at.
+pub fn library(m: &Value) -> (String, HashMap<String, Ref>) {
+    let mut lines: Vec<String> = Vec::new();
+    let mut ids = HashMap::new();
+    let r = |section: &str, entry: Option<&str>, index: Option<usize>| Ref {
+        section: section.into(),
+        entry: entry.map(String::from),
+        index,
+    };
+    for (sec, p, head) in PREFIX {
+        if list(m, sec).is_empty() {
+            continue;
+        }
+        lines.push(head.into());
+        for (n, e) in list(m, sec).iter().enumerate() {
+            let key = format!("{p}{}", n + 1);
+            ids.insert(key.clone(), r(sec, Some(s(e, "id")), None));
+            lines.push(format!("{key} {}{}{}", s(e, "title"), org(e), dates(e)));
+            for (k, a) in list(e, "achievements").iter().enumerate() {
+                ids.insert(format!("{key}.{}", k + 1), r(sec, Some(s(e, "id")), Some(k)));
+                lines.push(format!("  {key}.{} {}", k + 1, a.as_str().unwrap_or("")));
+            }
+        }
+        lines.push(String::new());
+    }
+    if !list(m, "education").is_empty() {
+        lines.push("EDUCATION".into());
+        for (n, e) in list(m, "education").iter().enumerate() {
+            ids.insert(format!("D{}", n + 1), r("education", Some(s(e, "id")), None));
+            let ach: Vec<&str> = list(e, "achievements").iter().filter_map(Value::as_str).collect();
+            let extra = if ach.is_empty() { String::new() } else { format!(": {}", ach.join("; ")) };
+            lines.push(format!("D{} {}{}{}{extra}", n + 1, s(e, "title"), org(e), dates(e)));
+        }
+        lines.push(String::new());
+    }
+    for (key, head, p) in [("skills", "SKILLS", "K"), ("certifications", "CERTIFICATIONS", "C"), ("languages", "LANGUAGES", "L")] {
+        if list(m, key).is_empty() {
+            continue;
+        }
+        lines.push(head.into());
+        for (n, item) in list(m, key).iter().enumerate() {
+            ids.insert(format!("{p}{}", n + 1), r(key, None, Some(n)));
+            lines.push(format!("{p}{} {}", n + 1, item.as_str().unwrap_or("")));
+        }
+        lines.push(String::new());
+    }
+    (lines.join("\n").trim().to_string(), ids)
+}
+
+pub fn user_message(company: &str, role: &str, job_text: &str, m: &Value) -> String {
+    let (lib, _) = library(m);
+    format!(
+        "<library>\n{lib}\n</library>\n\n<job company=\"{company}\" role=\"{role}\">\n{job_text}\n</job>\n\n\
+         Tailor the CV and cover letter to this job."
+    )
+}
+
+/// Turn Claude's ids into a selection over the material, dropping anything not in it.
+pub fn resolve(out: &Tailored, m: &Value) -> Value {
+    let (_, ids) = library(m);
+    let mut sel: Map<String, Value> = PREFIX.iter().map(|(sec, _, _)| (sec.to_string(), json!({}))).collect();
+    for (sec, picks) in [("experience", &out.experience), ("projects", &out.projects), ("volunteering", &out.volunteering)] {
+        let chosen = sel[sec].as_object_mut().unwrap();
+        for p in picks {
+            let Some(r) = ids.get(p.id.trim()) else { continue };
+            let Some(entry) = r.entry.as_deref() else { continue };
+            if r.section != sec || chosen.contains_key(entry) {
+                continue;
+            }
+            let mut order: Vec<usize> = Vec::new();
+            for a in &p.achievements {
+                if let Some(Ref { entry: Some(e), index: Some(i), .. }) = ids.get(a.trim()) {
+                    if e == entry && !order.contains(i) {
+                        order.push(*i);
+                    }
+                }
+            }
+            chosen.insert(entry.to_string(), json!(order));
+        }
+    }
+    // Every role stays on the CV: a role Claude skipped keeps its first achievement.
+    let exp = sel.get_mut("experience").unwrap().as_object_mut().unwrap();
+    for e in list(m, "experience") {
+        let id = s(e, "id").to_string();
+        let has = !list(e, "achievements").is_empty();
+        let empty_pick = exp.get(&id).and_then(Value::as_array).is_none_or(|a| a.is_empty());
+        if empty_pick {
+            exp.insert(id, if has { json!([0]) } else { json!([]) });
+        }
+    }
+    let known: HashMap<String, &str> =
+        list(m, "skills").iter().filter_map(Value::as_str).map(|k| (k.to_lowercase(), k)).collect();
+    let mut skills: Vec<&str> = Vec::new();
+    for sk in &out.skills {
+        if let Some(k) = known.get(&sk.trim().to_lowercase()) {
+            if !skills.contains(k) {
+                skills.push(k);
+            }
+        }
+    }
+    let reqs: Vec<Value> = out
+        .requirements
+        .iter()
+        .map(|r| {
+            let ev: Vec<Value> = r
+                .evidence
+                .iter()
+                .filter_map(|x| ids.get(x.trim()))
+                .map(|rf| json!({"section": rf.section, "entry": rf.entry, "index": rf.index}))
+                .collect();
+            // A requirement marked met with nothing to show for it is not believed.
+            let status = if !ev.is_empty() || r.status == Status::Missing { r.status } else { Status::Missing };
+            let terms: Vec<&str> = r.terms.iter().map(|t| t.trim()).filter(|t| !t.is_empty()).take(3).collect();
+            json!({"text": clean(&r.text), "terms": terms, "status": status, "evidence": ev})
+        })
+        .collect();
+    json!({"requirements": reqs, "selection": sel, "skills": skills,
+           "summary": clean(&out.summary), "cover_letter": clean(&out.cover_letter), "notes": clean(&out.notes)})
+}
+
+fn check(job_text: &str, m: &Value) -> Result<String> {
+    let job_text = job_text.trim();
+    if char_len(job_text) < 200 {
+        return user("Paste the full job ad first: it needs the duties and requirements, not just the title.");
+    }
+    if list(m, "experience").is_empty() && list(m, "projects").is_empty() {
+        return user("Your material has no roles or projects yet. Add some in My material first.");
+    }
+    Ok(take_chars(job_text, ai::MAX_JOB_CHARS))
+}
+
+pub async fn tailor(company: &str, role: &str, job_text: &str, m: &Value, model: &str) -> Result<Value> {
+    let job_text = check(job_text, m)?;
+    let out: Tailored = ai::ask(
+        model,
+        SYSTEM_PROMPT,
+        user_message(company, role, &job_text, m),
+        "Claude's answer was cut off. Try again, or shorten the job ad.",
+    )
+    .await?;
+    Ok(resolve(&out, m))
+}
+
+pub fn chat_prompt(company: &str, role: &str, job_text: &str, m: &Value) -> Result<String> {
+    let job_text = check(job_text, m)?;
+    Ok(format!("{SYSTEM_PROMPT}\n\n{CHAT_FORMAT}\n\n{}", user_message(company, role, &job_text, m)))
+}
+
+pub fn parse_chat_reply(reply: &str, m: &Value) -> Result<Value> {
+    let json = ai::json_in_reply(reply)?;
+    match serde_json::from_str::<Tailored>(json) {
+        Ok(out) => Ok(resolve(&out, m)),
+        Err(_) => ai::bad_format(),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::material;
+
+    pub fn sample() -> Value {
+        material::normalise(&json!({
+            "details": {"name": "Priya Shah", "email": "priya@example.com", "location": "Leeds"},
+            "experience": [{"id": "r1", "title": "Staff Nurse", "organisation": "Northgate", "start": "2021", "end": "now",
+                            "achievements": ["Led rounds", "Mentored 6 students", "Cut missed checks by a third"]},
+                           {"id": "r2", "title": "Healthcare Assistant", "organisation": "Meadowbank", "achievements": ["Personal care"]}],
+            "education": [{"id": "d1", "title": "BSc Nursing", "organisation": "Leeds", "achievements": ["2:1"]}],
+            "projects": [{"id": "p1", "title": "Ward newsletter", "achievements": ["Wrote it monthly"]}],
+            "skills": ["IV therapy", "SystmOne"], "certifications": ["NMC registered nurse"],
+        }))
+    }
+
+    fn reply() -> Tailored {
+        serde_json::from_value(json!({
+            "requirements": [{"text": "NMC", "terms": ["NMC"], "status": "met", "evidence": ["C1"]},
+                             {"text": "Cannulation", "terms": ["cannulation"], "status": "met", "evidence": []}],
+            "experience": [{"id": "E1", "achievements": ["E1.3", "E1.1", "E2.1", "E9.9"]}],
+            "projects": [{"id": "P1", "achievements": ["P1.1"]}], "volunteering": [{"id": "E1", "achievements": []}],
+            "skills": ["systmone", "Juggling"], "summary": "Nurse.", "cover_letter": "Para one.\n\nPara two.", "notes": ""}))
+        .unwrap()
+    }
+
+    const JOB: &str = "Staff nurse wanted for an acute ward. ";
+
+    #[test]
+    fn library_numbers_everything() {
+        let (text, ids) = library(&sample());
+        assert!(text.contains("E1 Staff Nurse, Northgate (2021 to now)"));
+        assert!(text.contains("  E1.2 Mentored 6 students"));
+        assert!(text.contains("D1 BSc Nursing"));
+        assert!(text.contains("C1 NMC registered nurse"));
+        assert_eq!(ids["E2.1"], Ref { section: "experience".into(), entry: Some("r2".into()), index: Some(0) });
+        assert_eq!(ids["K2"], Ref { section: "skills".into(), entry: None, index: Some(1) });
+    }
+
+    #[test]
+    fn resolve_keeps_only_real_things() {
+        let out = resolve(&reply(), &sample());
+        let sel = &out["selection"];
+        assert_eq!(sel["experience"]["r1"], json!([2, 0])); // other roles' and unknown ids dropped
+        assert_eq!(sel["experience"]["r2"], json!([0])); // a skipped role stays, with its first achievement
+        assert_eq!(sel["projects"], json!({"p1": [0]}));
+        assert_eq!(sel["volunteering"], json!({})); // an id from the wrong section is ignored
+        assert_eq!(out["skills"], json!(["SystmOne"])); // library spelling; invented skill dropped
+        assert_eq!(out["requirements"][0]["evidence"], json!([{"section": "certifications", "entry": null, "index": 0}]));
+        assert_eq!(out["requirements"][1]["status"], "missing"); // "met" with no evidence is not believed
+    }
+
+    #[test]
+    fn short_job_and_empty_material_refused() {
+        assert!(chat_prompt("Co", "Role", "too short", &sample()).is_err());
+        assert!(chat_prompt("Co", "Role", &JOB.repeat(10), &material::empty()).is_err());
+    }
+
+    #[test]
+    fn chat_round_trip() {
+        let prompt = chat_prompt("Kestrel", "Nurse", &JOB.repeat(10), &sample()).unwrap();
+        assert!(prompt.contains("Never use em dashes"));
+        assert!(prompt.contains("<job company=\"Kestrel\" role=\"Nurse\">"));
+        let reply = format!("```json\n{}\n```", serde_json::to_string(&reply()).unwrap());
+        assert_eq!(parse_chat_reply(&reply, &sample()).unwrap()["skills"], json!(["SystmOne"]));
+        assert!(parse_chat_reply("no json", &sample()).is_err());
+    }
+
+    #[test]
+    fn schema_has_every_field() {
+        let schema = serde_json::to_value(schemars::schema_for!(Tailored)).unwrap();
+        for k in ["requirements", "experience", "skills", "summary", "cover_letter", "notes"] {
+            assert!(schema["properties"].get(k).is_some(), "{k}");
+        }
+    }
+}

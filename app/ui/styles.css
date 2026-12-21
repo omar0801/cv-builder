@@ -114,6 +114,26 @@ button { cursor: pointer; }
 .note.info { background: var(--accent-tint); color: var(--accent-ink); }
 .note b { font-weight: 600; }
 .note ul { margin: 4px 0 0; padding-left: 18px; }
+.note.ok { background: var(--ok-tint); color: var(--ok); }
+/* Fit on one page: the setting and what it left out, in the Layout and This application cards. */
+.one-page { margin-top: 14px; }
+.one-page .check { margin: 0 -6px; }
+.one-page b { font-weight: 600; color: var(--ink); }
+.one-page .hint { margin: 2px 0 0 26px; font-size: 12px; color: var(--ink-3); }
+.one-page + .note { margin-top: 10px; flex-direction: column; gap: 6px; }
+.note.neutral { background: var(--sunken); box-shadow: 0 0 0 1px var(--line); color: var(--ink-2); }
+.note p, .hint { text-wrap: pretty; }
+.note p { margin: 0; }
+/* The preview while the CV is being made again: dimmed, with "Updating" in its header. */
+.prev.updating .pages { opacity: .45; transition: opacity .2s; }
+.prev header .spin { display: inline-block; margin-right: 6px; vertical-align: -2px; }
+.left-out summary { cursor: pointer; font-weight: 600; width: fit-content; }
+.left-out summary:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 4px; }
+.left-out ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.sections { border: 0; padding: 0; margin: 14px 0 0; padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 2px; }
+.sections legend { float: left; width: 100%; padding: 0; margin-bottom: 6px; font-weight: 600; font-size: 13px; color: var(--ink); }
+.sections .check { margin: 0 -6px; }
+.sections .muted { margin: 6px 0 0; font-size: 12px; }
 
 /* ---- import ---- */
 .drop { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 40px 24px; border-radius: var(--radius); background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 2px 5px rgba(60, 66, 87, .06); outline: 1.5px dashed var(--line-strong); outline-offset: -10px; transition: outline-color .2s, background .2s; }
@@ -160,11 +180,6 @@ button { cursor: pointer; }
 .bar .right { display: flex; gap: 8px; margin-left: auto; }
 
 /* ---- template ---- */
-.tpl { display: grid; grid-template-columns: 180px 1fr; gap: 20px; align-items: start; }
-.tpl .sheet { aspect-ratio: 1 / 1.414; background: #fff; box-shadow: 0 0 0 1px var(--line), 0 2px 8px rgba(60, 66, 87, .1); border-radius: 3px; padding: 16px 14px; display: flex; flex-direction: column; gap: 5px; }
-.tpl .sheet i { display: block; height: 4px; border-radius: 2px; background: #D5DBE3; }
-.tpl .sheet i.h { height: 8px; width: 55%; background: var(--ink); margin-bottom: 4px; }
-.tpl .sheet i.s { height: 3px; width: 30%; background: var(--ink-3); margin-top: 6px; }
 .checks { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; font-size: 13.5px; color: var(--ink-3); }
 
 /* ---- done ---- */
@@ -195,9 +210,11 @@ button { cursor: pointer; }
 .btn.text-del:hover { background: var(--bad-tint); color: var(--bad-ink); }
 .btn.quiet.subtle { color: var(--ink-4); }
 .btn.quiet.subtle:hover { background: var(--bad-tint); color: var(--bad-ink); }
-.tpl-card { padding: 20px 22px; }
-.tpl-name { display: flex; gap: 10px; align-items: center; }
-.tpl-name b { font-size: 15px; }
+.credits { font-size: 12.5px; margin: 0; }
+.wrap.tpl-wrap { grid-template-columns: minmax(0, 400px) minmax(0, 1fr); }
+.tpl-list { display: flex; flex-direction: column; gap: 10px; }
+.tpl-prev { max-height: calc(100vh - 72px - 64px); }
+.tpl-prev .pages img { max-width: 640px; }
 .checks { margin-top: 14px; }
 
 /* ---- app shell ---- */

@@ -12,7 +12,6 @@
     "core:window:allow-close",
     "core:window:allow-start-dragging",
     "core:window:allow-destroy",
-    "core:window:allow-is-maximized",
-    "snap-layout:default"
+    "core:window:allow-is-maximized"
   ]
 }
