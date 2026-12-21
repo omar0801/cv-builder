@@ -35,10 +35,10 @@ const newApp = () => ({ step: "job", company: "", role: "", link: "", job: "", r
                         hide: JSON.parse(localStorage.getItem("cvb.hide") || "[]") });
 
 const SECTION = {
-  experience: { hint: "Paid jobs, placements and internships.", title: "Work experience", add: "Add a role", what: "Job title", org: "Employer", ach: "achievement", achAdd: "Add an achievement" },
-  education: { hint: "Degrees, college, school, apprenticeships and training.", title: "Education", add: "Add a qualification", what: "Qualification", org: "School or university", ach: "detail", achAdd: "Add a grade, module or award" },
-  projects: { hint: "Things you built, organised or led, at work, study or home.", title: "Projects", add: "Add a project", what: "Project", org: "Organisation (optional)", ach: "result", achAdd: "Add what you did or achieved" },
-  volunteering: { hint: "Charity, community, clubs and caring roles.", title: "Volunteering", add: "Add a volunteering role", what: "Role", org: "Organisation", ach: "achievement", achAdd: "Add what you did" },
+  experience: { one: "role", hint: "Paid jobs, placements and internships.", title: "Work experience", add: "Add a role", what: "Job title", org: "Employer", ach: "achievement", achAdd: "Add an achievement" },
+  education: { one: "qualification", hint: "Degrees, college, school, apprenticeships and training.", title: "Education", add: "Add a qualification", what: "Qualification", org: "School or university", ach: "detail", achAdd: "Add a grade, module or award" },
+  projects: { one: "project", hint: "Things you built, organised or led, at work, study or home.", title: "Projects", add: "Add a project", what: "Project", org: "Organisation (optional)", ach: "result", achAdd: "Add what you did or achieved" },
+  volunteering: { one: "volunteering role", hint: "Charity, community, clubs and caring roles.", title: "Volunteering", add: "Add a volunteering role", what: "Role", org: "Organisation", ach: "achievement", achAdd: "Add what you did" },
 };
 const LISTS = {
   skills: { title: "Skills", hint: "Tools, methods and abilities employers search for.", ph: "Add a skill" },
@@ -51,11 +51,18 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const say = (msg) => { $("#live").textContent = msg; };
-function toast(msg) {
+// A short message at the foot of the window. With `undo`, it carries an Undo button and stays longer.
+function toast(msg, undo) {
   document.querySelectorAll(".toast").forEach((t) => t.remove());
-  const t = Object.assign(document.createElement("div"), { className: "toast", textContent: msg, role: "status" });
+  const t = Object.assign(document.createElement("div"), { className: "toast", role: "status" });
+  t.append(Object.assign(document.createElement("span"), { textContent: msg }));
+  if (undo) {
+    const b = Object.assign(document.createElement("button"), { textContent: "Undo", className: "toast-undo" });
+    b.addEventListener("click", () => { t.remove(); undo(); });
+    t.append(b);
+  }
   document.body.append(t);
-  setTimeout(() => t.remove(), 3200);
+  setTimeout(() => t.remove(), undo ? 8000 : 3200);
 }
 function setPath(obj, path, val) { const ks = path.split("."); const last = ks.pop(); ks.reduce((o, k) => o[k], obj)[last] = val; }
 function emptyMaterial() {
@@ -77,7 +84,16 @@ function render(focusSel) {
   const main = $("#main");
   if (shown !== key) main.firstElementChild?.classList.add("enter"); else main.scrollTop = keep;
   shown = key;
+  afterRender();
   if (focusSel) { const el = $(focusSel); if (el) el.focus(); }
+}
+
+// Achievement boxes grow to show the whole sentence; the header shows a line once the page scrolls.
+const fitHeight = (t) => { t.style.height = "auto"; t.style.height = `${t.scrollHeight}px`; };
+function afterRender() {
+  document.querySelectorAll("textarea.ach-in").forEach(fitHeight);
+  const main = $("#main"), head = $(".head");
+  if (main && head) { const f = () => head.classList.toggle("scrolled", main.scrollTop > 0); main.onscroll = f; f(); }
 }
 
 // Finished steps are buttons back to that step; the current and later steps are plain text
@@ -92,10 +108,32 @@ function stepsBar(steps, at, act) {
 
 function errorNote() { return S.error ? `<div class="note bad" role="alert"><div>${esc(S.error)}</div></div>` : ""; }
 
+// A problem with one field, shown under it: S.fieldError = {k, msg}, k naming the field.
+const fieldErr = (k) => S.fieldError?.k === k ? `<p class="field-err" id="err-${k}" role="alert">${esc(S.fieldError.msg)}</p>` : "";
+const errAttr = (k) => S.fieldError?.k === k ? ` aria-invalid="true" aria-describedby="err-${k}"` : "";
+function fieldProblem(k, msg, focusSel) { S.error = null; S.fieldError = { k, msg }; render(focusSel); }
+
+// The step's main action, in the footer. A Mac shows its shortcut as a tooltip, as Mac apps do.
 function primary(label, act, { disabled = false, busyLabel = "Working", extra = "" } = {}) {
+  const hint = IS_MAC ? "" : `<kbd>${MOD_KEY}</kbd>`;
   return S.busy ? `<button class="btn primary lg busy" disabled><span class="spin"></span>${esc(busyLabel)}</button>`
-                : `<button class="btn primary lg" data-act="${act}" ${extra} data-primary ${disabled ? "disabled" : ""}>${label}<kbd>${MOD_KEY}</kbd></button>`;
+                : `<button class="btn primary lg" data-act="${act}" ${extra} data-primary title="${MOD_KEY}" ${disabled ? "disabled" : ""}>${label}${hint}</button>`;
 }
+
+// The footer under every step: going back on the left, the step's main action on the right.
+function foot(left, right) {
+  return `<footer class="foot"><div class="foot-in">${left}<div class="right">${right}</div></div></footer>`;
+}
+
+// While Claude works (up to a minute): what it is doing, how long so far, and a way out.
+const elapsed = () => `${Math.max(0, Math.round((Date.now() - (S.busyStart || Date.now())) / 1000))} seconds so far`;
+function workingPanel(what) {
+  if (!S.busy || !S.canCancel) return "";
+  return `<section class="card working" role="status"><span class="spin"></span>
+    <div class="grow"><b>${esc(S.busy)}</b><div class="muted">${what} <span data-elapsed>${elapsed()}</span>.</div></div>
+    <button class="btn secondary sm" data-act="cancel-run">Cancel</button></section>`;
+}
+setInterval(() => { const e = $("[data-elapsed]"); if (e) e.textContent = elapsed(); }, 1000);
 
 // ---- appearance ---------------------------------------------------------------
 function themeSwitch() {
@@ -108,36 +146,53 @@ function themeSwitch() {
 function setupFrame() {
   const at = S.step === "done" ? SETUP_STEPS.length : SETUP_STEPS.findIndex(([k]) => k === S.step);
   return `<div class="frame">
-    <header class="head" data-tauri-drag-region><div class="brand" data-tauri-drag-region><h1 data-tauri-drag-region>Set up CV Builder</h1></div>${stepsBar(SETUP_STEPS, at, "setup-step")}${S.step === "done" ? "" : `<button class="btn quiet sm" data-act="skip-setup">Skip for now</button>`}${themeSwitch()}</header>
-    <main class="body" id="main" tabindex="-1">${SETUP[S.step]()}</main></div>`;
+    <header class="head" data-tauri-drag-region><div class="brand" data-tauri-drag-region><h1 data-tauri-drag-region>Set up CV Builder</h1></div>${stepsBar(SETUP_STEPS, at, "setup-step")}</header>
+    <main class="body" id="main" tabindex="-1">${SETUP[S.step]()}</main>
+    ${SETUP_FOOT[S.step]()}</div>`;
 }
 
+// How to get a key, for someone who has never used the Claude Console.
+function keyHelp() {
+  return `<details class="how"><summary>How do I get a key?</summary><ol>
+    <li>Sign in, or make an account, at platform.claude.com. This is separate from claude.ai.</li>
+    <li>Add some credit under Billing. Each read or match uses a little of it.</li>
+    <li>Under API keys, make a key, copy it and paste it here.</li></ol></details>`;
+}
+
+// The paid or free choice. Once a key is saved, the app shows only the choice in use and a
+// way to switch, instead of asking again for every application.
 function routeCard(r, title, extra = "") {
   const st = S.status || {};
+  if (S.mode === "app" && st.has_key) {
+    const key = r.route === "key";
+    return `<section class="card"><header><h2>${title}</h2></header>
+      <p class="route-line">${key ? "With your Claude API key. One click, about 30 seconds." : "Free, through a Claude chat."}
+        <button class="btn quiet" data-act="route-switch" data-to="${key ? "chat" : "key"}">${key ? "Use a free Claude chat instead" : "Use my API key instead"}</button></p>
+      ${extra}</section>`;
+  }
   const keyBox = r.route === "key" && !st.has_key ? `
-    <div class="row"><label class="field"><span>Claude API key</span>
-      <input class="input" type="password" id="keyInput" placeholder="sk-ant-..." autocomplete="off" value="${esc(S.keyDraft)}"></label>
-      <button class="btn secondary" style="align-self:flex-end" data-act="save-key">Save key</button></div>` : "";
+    <div class="key-box"><div class="row"><label class="field"><span>Claude API key</span>
+      <input class="input" type="password" id="keyInput" placeholder="sk-ant-..." autocomplete="off" value="${esc(S.keyDraft)}"${errAttr("key")}></label>
+      <button class="btn secondary" style="align-self:flex-end" data-act="save-key">Save key</button></div>${fieldErr("key")}${keyHelp()}</div>` : "";
   return `<section class="card">
-    <header><h3>${title}</h3></header>
-    <label class="choice"><input type="radio" name="route" value="key" ${r.route === "key" ? "checked" : ""}>
-      <div><b>With your Claude API key</b><small>${st.has_key ? "Your key is saved. One click, about 30 seconds." : "Paste a key from the Claude Console. It is stored in your system keychain."}</small></div></label>
-    ${keyBox}
+    <header><h2>${title}</h2></header>
     <label class="choice"><input type="radio" name="route" value="chat" ${r.route === "chat" ? "checked" : ""}>
-      <div><b>Free, through a Claude chat</b><small>Copy a prompt into claude.ai, then paste the reply back. Takes a minute longer.</small></div></label>
+      <div><b>Free, through a Claude chat</b><small>Copy a prompt into claude.ai, then paste the reply back. Any plan works, including free. Takes a minute longer.</small></div></label>
+    <label class="choice"><input type="radio" name="route" value="key" ${r.route === "key" ? "checked" : ""}>
+      <div><b>With your own Claude API key</b><small>${st.has_key ? "Your key is saved. One click, about 30 seconds." : "Paid: each use takes a little credit from your Claude Console account. One click, about 30 seconds."}</small></div></label>
+    ${keyBox}
     ${extra}
   </section>`;
 }
 
-function chatSteps(what, act, copyAct) {
+function chatSteps(what, copyAct) {
   const r = S.mode === "setup" ? S : S.A;
   return `<ol class="steps-list">
     <li><div><b>Copy the prompt.</b> It holds ${what} and the instructions.<div style="margin-top:8px"><button class="btn secondary" data-act="${copyAct}">Copy prompt</button></div></div></li>
     <li><div><b>Paste it into a new chat at claude.ai</b> and send it. Any plan works, including free.</div></li>
-    <li><div><b>Copy Claude's whole reply and paste it here.</b>
-      <textarea class="textarea" id="replyInput" style="margin-top:8px;min-height:110px" placeholder="Paste Claude's reply">${esc(r.reply)}</textarea></div></li>
-  </ol>
-  <div class="bar"><span></span><div class="right">${primary("Read the reply", act, { busyLabel: "Reading" })}</div></div>`;
+    <li><div><b>Copy Claude's whole reply and paste it here,</b> then press Read the reply below.
+      <textarea class="textarea" id="replyInput" style="margin-top:8px;min-height:110px" placeholder="Paste Claude's reply"${errAttr("reply")}>${esc(r.reply)}</textarea>${fieldErr("reply")}</div></li>
+  </ol>`;
 }
 
 const SETUP = {
@@ -148,28 +203,24 @@ const SETUP = {
         <div class="grow"><b>${esc(S.file.name)}</b><span class="muted">${S.file.pages.length ? `${plural(S.file.pages.length, "page")}, ` : ""}${S.file.chars.toLocaleString("en-GB")} characters of text found</span></div>
         <button class="btn secondary" data-act="pick">Choose another</button></div></section>` : `
       <label class="drop" id="drop">
-        <h3>Drop your current CV here</h3>
+        <h2>Drop your current CV here</h2>
         <p>PDF or Word (.docx). Any layout works.</p>
         <span class="btn secondary" style="margin-top:6px">Choose file</span>
         <input type="file" id="fileInput" accept=".pdf,.docx" class="sr">
       </label>`;
     let action = "";
-    if (S.file && S.route === "key") {
-      action = S.busy ? `<div class="working"><span class="spin"></span><div><b>Claude is reading your CV</b><div class="muted">This usually takes under a minute. Nothing is saved until you check it.</div></div></div>`
-                      : `<div class="bar"><span class="muted">${st.has_key ? "" : "Save a key first, or use the free route."}</span><div class="right">${primary("Read my CV", "read-key", { disabled: !st.has_key })}</div></div>`;
-    } else if (S.file) {
-      action = chatSteps("your CV text", "read-reply", "copy-prompt");
-    }
+    if (S.file && S.route === "key" && !st.has_key) action = `<p class="muted" style="margin:0">Save a key first, or use the free route.</p>`;
+    else if (S.file && S.route === "chat") action = chatSteps("your CV text", "copy-prompt");
     return `<div class="wrap">
       <div class="col">
         <div class="intro"><h2>Start with the CV you already have</h2>
           <p>Claude reads it into fields you can check and edit, so you never retype your work history. You can add more than fits on one CV afterwards.</p></div>
-        ${errorNote()}${fileCard}
+        ${errorNote()}${workingPanel("Nothing is saved until you check it. This usually takes under a minute:")}${fileCard}
         ${routeCard(S, "How should Claude read it?", action)}
         <div><button class="btn quiet" data-act="scratch">No CV yet? Start from scratch</button></div>
       </div>
       <aside class="aside"><section class="card">
-        <header><h3>What happens to your CV</h3></header>
+        <header><h2>What happens to your CV</h2></header>
         <ul class="facts">
           <li>The file is read on this computer. Only its text is sent to Claude, just to read it.</li>
           <li>Claude copies facts from your CV. It does not add or improve anything at this step.</li>
@@ -186,7 +237,6 @@ const SETUP = {
         <div class="intro"><h2>${S.scratch ? "Tell us about your work so far" : "Check what Claude read from your CV"}</h2>
           <p>${S.scratch ? "Fill in what you can. You can add more at any time." : `From ${esc(S.file?.name || "your CV")}. Compare it with your original and fix anything wrong.`}${n ? ` <b>${plural(n, "thing")} to check</b> ${n > 1 ? "are" : "is"} marked in amber.` : ""}</p></div>
         ${errorNote()}${looseFlags()}${detailsCard()}${sectionCard("experience")}${sectionCard("education")}${listCard("skills")}
-        ${navBar("import", "Back", "more", "Looks right, continue")}
       </div>
       ${originalPanel()}
     </div>`;
@@ -200,7 +250,6 @@ const SETUP = {
         ${errorNote()}
         <div class="note info"><div><b>Good achievements are specific.</b> Numbers, results, praise you received, a problem you fixed, something you set up or improved. Add them to your roles on the previous step, or below.</div></div>
         ${sectionCard("projects")}${sectionCard("volunteering")}${listCard("certifications")}${listCard("languages")}
-        ${navBar("review", "Back", "template", "Continue")}
       </div>
       ${summaryPanel()}
     </div>`;
@@ -221,14 +270,12 @@ const SETUP = {
             <span><b>${esc(t.name)}</b><small>${esc(t.blurb)}</small></span></label>`).join("")}
         </div>
         <section class="card">
-          <header><h3>Every template is built for ATS</h3></header>
+          <header><h2>Every template works with applicant tracking systems (ATS)</h2></header>
           <ul class="facts">
             <li>One column, no tables or text boxes</li><li>Standard headings ATS look for</li>
             <li>Text copies out exactly as written</li><li>Fits on one or two pages</li>
           </ul>
         </section>
-        <p class="muted credits">${list.map((t) => `${esc(t.name)}: ${esc(t.credit)}`).join(" ")}</p>
-        ${navBar("more", "Back", "finish", "Finish setup")}
       </div>
       <aside class="aside"><section class="prev big tpl-prev">
         <header><div class="seg" role="tablist">
@@ -245,8 +292,6 @@ const SETUP = {
     return `<div class="wrap single"><div class="col"><section class="card">
       <div class="done-hero"><div class="intro"><h2>Your material is ready</h2><p>Saved on this computer. Next, paste a job ad and CV Builder makes a CV and cover letter for it from this material.</p></div></div>
       ${statsRow([[c.roles, "roles"], [c.achievements, "achievements"], [c.skills, "skills"], [c.flags, "left to check"]])}
-      <div class="bar"><button class="btn secondary" data-act="setup-goto" data-to="review">Edit my material</button>
-        <div class="right">${primary("Start my first application", "enter-app")}</div></div>
     </section></div></div>`;
   },
 };
@@ -255,15 +300,28 @@ function statsRow(items, cols = 4) {
   return `<div class="stats" style="grid-template-columns:repeat(${cols},1fr)">${items.map(([n, l]) => `<div><b>${n ?? 0}</b><span>${l}</span></div>`).join("")}</div>`;
 }
 
-function navBar(back, backLabel, next, nextLabel) {
-  return `<div class="bar"><button class="btn secondary" data-act="setup-goto" data-to="${back}">${backLabel}</button>
-    <div class="right">${primary(nextLabel, "setup-goto", { busyLabel: "Saving", extra: `data-to="${next}"` })}</div></div>`;
+// Setup footers: Back and "Skip for now" on the left, the next step on the right.
+function setupFoot(back, right) {
+  const skip = `<button class="btn quiet" data-act="skip-setup" title="You can finish this later in My material">Skip for now</button>`;
+  return foot(`<div class="left">${back ? `<button class="btn secondary" data-act="setup-goto" data-to="${back}">Back</button>` : ""}${skip}</div>`, right);
 }
+const nextStep = (next, label) => primary(label, "setup-goto", { busyLabel: "Saving", extra: `data-to="${next}"` });
+const SETUP_FOOT = {
+  import() {
+    if (!S.file) return setupFoot(null, "");
+    return setupFoot(null, S.route === "key" ? primary("Read my CV", "read-key", { disabled: !S.status?.has_key, busyLabel: "Reading" })
+                                            : primary("Read the reply", "read-reply", { busyLabel: "Reading" }));
+  },
+  review: () => setupFoot("import", nextStep("more", "Looks right, continue")),
+  more: () => setupFoot("review", nextStep("template", "Continue")),
+  template: () => setupFoot("more", nextStep("finish", "Finish setup")),
+  done: () => foot(`<button class="btn secondary" data-act="setup-goto" data-to="review">Edit my material</button>`, primary("Start my first application", "enter-app")),
+};
 
 // ---- material editors (setup and My material) -------------------------------------
 function detailsCard() {
   const f = (key, label, auto) => `<label class="field"><span>${label}</span><input class="input" data-path="details.${key}" autocomplete="${auto}" value="${esc(S.material.details[key])}"></label>`;
-  return `<section class="card"><header><h3>Your details</h3></header>
+  return `<section class="card" id="sec-details"><header><h2>Your details</h2></header>
     <div class="row wrap-sm">${f("name", "Full name", "name")}${f("email", "Email", "email")}</div>
     <div class="row wrap-sm">${f("phone", "Phone", "tel")}${f("location", "Town or city", "address-level2")}</div>
     <label class="field"><span>Links (optional)</span><input class="input" data-links aria-describedby="links-hint" placeholder="linkedin.com/in/your-name  github.com/your-name" value="${esc((S.material.details.links || []).join("  "))}"></label>
@@ -300,7 +358,7 @@ function sectionCard(sec) {
   const nAch = items.reduce((n, e) => n + e.achievements.filter(Boolean).length, 0);
   const flagsFor = (i) => (S.material.flags || []).map((f, fi) => ({ ...f, fi })).filter((f) => flagOwner(f) === `${sec}.${i}`);
   return `<section class="card" id="sec-${sec}">
-    <header><h3>${cfg.title}</h3>${items.length ? `<span class="badge">${sec === "experience" ? plural(items.length, "role") : `${items.length} added`}${nAch ? `, ${plural(nAch, cfg.ach)}` : ""}</span>` : ""}</header>
+    <header><h2>${cfg.title}</h2>${items.length ? `<span class="badge">${sec === "experience" ? plural(items.length, "role") : `${items.length} added`}${nAch ? `, ${plural(nAch, cfg.ach)}` : ""}</span>` : ""}</header>
     ${items.length ? "" : `<div class="empty-row"><p class="hint">${cfg.hint}</p><button class="btn secondary" data-act="add-entry" data-sec="${sec}">${cfg.add}</button></div>`}
     ${items.map((e, i) => {
       const flags = flagsFor(i);
@@ -314,11 +372,11 @@ function sectionCard(sec) {
         </div>
         ${flags.map((f) => `<div class="note warn"><div><b>Check this:</b> ${esc(f.message)} <button class="btn quiet" data-act="dismiss-flag" data-i="${f.fi}">Done</button></div></div>`).join("")}
         <ul class="ach" aria-label="${cfg.ach}s">
-          ${e.achievements.map((a, j) => `<li><input class="input" data-path="${sec}.${i}.achievements.${j}" aria-label="${cfg.ach} ${j + 1}" value="${esc(a)}" placeholder="${cfg.achAdd}">
-            <button class="btn text-del" data-act="del-ach" data-sec="${sec}" data-i="${i}" data-j="${j}" aria-label="Remove this ${cfg.ach}">Remove</button></li>`).join("")}
+          ${e.achievements.map((a, j) => `<li><textarea class="input ach-in" rows="1" data-path="${sec}.${i}.achievements.${j}" aria-label="${cfg.ach} ${j + 1}" placeholder="${cfg.achAdd}">${esc(a)}</textarea>
+            <button class="btn text-del" data-act="del-ach" data-sec="${sec}" data-i="${i}" data-j="${j}" aria-label="Remove ${cfg.ach} ${j + 1}">Remove</button></li>`).join("")}
         </ul>
         <div class="entry-foot"><button class="btn quiet" data-act="add-ach" data-sec="${sec}" data-i="${i}">${cfg.achAdd}</button>
-          <button class="btn quiet subtle" data-act="del-entry" data-sec="${sec}" data-i="${i}">Remove ${esc(e.title || "this entry")}</button></div>
+          <button class="btn quiet subtle" data-act="del-entry" data-sec="${sec}" data-i="${i}" aria-label="Remove ${esc(e.title || `this ${cfg.one}`)}">Remove ${cfg.one}</button></div>
       </div>`;
     }).join("")}
     ${items.length ? `<div><button class="btn secondary" data-act="add-entry" data-sec="${sec}">${cfg.add}</button></div>` : ""}
@@ -328,7 +386,7 @@ function sectionCard(sec) {
 function listCard(key) {
   const cfg = LISTS[key]; const items = S.material[key] || [];
   return `<section class="card" id="list-${key}">
-    <header><h3>${cfg.title}</h3>${items.length ? `<span class="badge">${items.length}</span>` : ""}</header>
+    <header><h2>${cfg.title}</h2>${items.length ? `<span class="badge">${items.length}</span>` : ""}</header>
     <p class="hint">${cfg.hint} Press Enter to add each one.</p>
     <div class="chips">
       ${items.map((s, i) => `<span class="chip">${esc(s)}<button data-act="del-chip" data-key="${key}" data-i="${i}" aria-label="Remove ${esc(s)}">Remove</button></span>`).join("")}
@@ -341,7 +399,7 @@ function originalPanel() {
   if (!S.file) return summaryPanel();
   const body = S.file.pages.length ? S.file.pages.map((p, i) => `<img alt="Page ${i + 1} of your original CV" src="data:image/png;base64,${p}">`).join("")
                                    : `<pre>${esc(S.file.text)}</pre>`;
-  return `<aside class="aside"><section class="prev"><header><h3>Your original CV</h3><span class="muted">${esc(S.file.name)}</span></header>
+  return `<aside class="aside"><section class="prev"><header><h2>Your original CV</h2><span class="muted">${esc(S.file.name)}</span></header>
     <div class="pages">${body}</div></section></aside>`;
 }
 
@@ -350,13 +408,32 @@ function materialCounts(m = S.material) {
   return { roles: m.experience.filter((e) => e.title).length, ach, skills: m.skills.length, other: m.projects.length + m.volunteering.length };
 }
 
+const countsLine = (c) => `${plural(c.roles, "role")}, ${plural(c.ach, "achievement")}, ${plural(c.skills, "skill")} and ${c.other} projects and volunteering roles`;
+const DEPTH_HINT = "A one-page CV holds about 12 to 16 achievements. Having 25 or more to choose from lets Claude match each job closely.";
+
 function summaryPanel() {
-  const c = materialCounts();
   return `<aside class="aside"><section class="card">
-    <header><h3>Your material so far</h3></header>
-    ${statsRow([[c.roles, "roles"], [c.ach, "achievements"], [c.skills, "skills"], [c.other, "projects and volunteering"]], 2)}
-    <p class="muted" style="margin:0">A one-page CV holds about 12 to 16 achievements. Having 25 or more to choose from lets Claude match each job closely.</p>
+    <header><h2>Your material so far</h2></header>
+    <p class="lead">${countsLine(materialCounts())}.</p>
+    <p class="muted" style="margin:0">${DEPTH_HINT}</p>
   </section></aside>`;
+}
+
+// My material's side panel: every section with its size, a mark where something needs
+// checking, and a jump to it.
+function materialIndex() {
+  const m = S.material;
+  const flags = (sec) => (m.flags || []).filter((f) => (flagOwner(f) || "").startsWith(sec + ".")).length;
+  const rows = [["sec-details", "Your details", null, (m.flags || []).filter((f) => !flagOwner(f)).length],
+    ...["experience", "education"].map((k) => [`sec-${k}`, SECTION[k].title, m[k].length, flags(k)]),
+    ["list-skills", LISTS.skills.title, m.skills.length, 0],
+    ...["projects", "volunteering"].map((k) => [`sec-${k}`, SECTION[k].title, m[k].length, flags(k)]),
+    ...["certifications", "languages"].map((k) => [`list-${k}`, LISTS[k].title, m[k].length, 0])];
+  return `<aside class="aside"><nav class="card index" aria-label="Sections of My material">
+    <header><h2>Sections</h2></header>
+    <ul>${rows.map(([id, label, n, f]) => `<li><a href="#${id}" data-act="jump" data-to="${id}"><span>${label}</span>${f ? `<span class="flag-dot"><span class="sr">, ${plural(f, "thing")} to check</span></span>` : ""}${n == null ? "" : `<span class="cnt">${n}</span>`}</a></li>`).join("")}</ul>
+    <p class="muted" style="margin:0">${countsLine(materialCounts())}. ${DEPTH_HINT}</p>
+  </nav></aside>`;
 }
 
 // ---- updates ----------------------------------------------------------------
@@ -379,17 +456,26 @@ async function checkForUpdate() {
 }
 
 // ---- app mode ---------------------------------------------------------------
+const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
+// Another saved application for the same company and role, other than the one open.
+const twin = (a) => S.apps.find((x) => x.folder !== a.folder && same(x.company, a.company) && same(x.role, a.role));
+
 function appFrame() {
   const recent = S.apps.slice(0, 6);
-  const nav = (screen, label, extra = "") => `<button class="nav${S.screen === screen ? " on" : ""}" data-act="screen" data-to="${screen}">${label}${extra}</button>`;
+  // A saved application that is open is marked in Recent (or under Applications), not as a new one.
+  const open = S.screen === "new" && S.A?.folder ? S.A.folder : null;
+  const at = open ? (recent.some((a) => a.folder === open) ? "recent" : "history") : S.screen;
+  const cur = (on) => on ? ` on" aria-current="page` : "";
+  const nav = (screen, label, extra = "") => `<button class="nav${cur(at === screen)}" data-act="screen" data-to="${screen}">${label}${extra}</button>`;
+  const sub = (a) => `${esc(a.role)}${twin(a) ? `${a.role ? ", " : ""}${when(a.created)}` : ""}`;
   return `<div class="shell">
     <nav class="side" aria-label="Main">
       <div class="brand" data-tauri-drag-region></div>
       ${nav("new", "New application")}
       ${nav("history", "Applications", S.apps.length ? `<span class="cnt">${S.apps.length}</span>` : "")}
       ${nav("material", "My material", S.dirty ? `<span class="cnt">Unsaved</span>` : "")}
-      ${recent.length ? `<div class="side-h">Recent</div>${recent.map((a) => `<button class="nav sub" data-act="open-app" data-folder="${esc(a.folder)}"><span>${esc(a.company)}</span><small>${esc(a.role)}</small></button>`).join("")}` : ""}
-      <div class="side-foot">${updateNote()}${themeSwitch()}</div>
+      ${recent.length ? `<div class="side-h">Recent</div>${recent.map((a) => `<button class="nav sub${cur(a.folder === open)}" data-act="open-app" data-folder="${esc(a.folder)}"><span>${esc(a.company)}</span><small>${sub(a)}</small></button>`).join("")}` : ""}
+      <div class="side-foot">${updateNote()}<button class="nav" data-act="settings" title="${IS_MAC ? "\u2318," : "Ctrl+,"}">Settings</button></div>
     </nav>
     <div class="main-col">${SCREENS[S.screen]()}</div>
   </div>`;
@@ -399,40 +485,50 @@ const SCREENS = {
   new() {
     const A = S.A;
     const at = APP_STEPS.findIndex(([k]) => k === A.step);
-    const actions = {
-      job: A.route === "key" ? primary("Match to my material", "match", { disabled: !S.status?.has_key, busyLabel: "Matching" }) : "",
-      match: primary("Make CV and letter", "build", { busyLabel: "Typesetting" }),
-      docs: `<button class="btn secondary" data-act="app-step" data-to="match">Edit picks</button><button class="btn secondary" data-act="screen" data-to="new">New application</button>`,
+    const back = (to, label) => `<button class="btn secondary" data-act="app-step" data-to="${to}">${label}</button>`;
+    const footer = {
+      job: () => foot("", A.route === "key" ? primary("Match to my material", "match", { disabled: !S.status?.has_key, busyLabel: "Matching" })
+                                            : primary("Read the reply", "read-match", { busyLabel: "Reading" })),
+      match: () => foot(back("job", "Back to the job"), primary("Make CV and letter", "build", { busyLabel: "Making your CV" })),
+      docs: () => foot(back("match", "Change what\u2019s included"), primary("Open CV (PDF)", "open-file", { extra: `data-path="${esc(A.files?.cv || "")}"` })),
     }[A.step];
     return `<header class="head app-head" data-tauri-drag-region>
         <div class="title" data-tauri-drag-region><h1 data-tauri-drag-region title="${esc([A.company, A.role].filter(Boolean).join(", "))}">${esc(A.company || "New application")}</h1>${A.role ? `<span data-tauri-drag-region>${esc(A.role)}</span>` : ""}</div>
         ${stepsBar(APP_STEPS, at, "app-step")}
-        <div class="acts">${actions}</div>
       </header>
-      <main class="body" id="main" tabindex="-1">${APP[A.step]()}</main>`;
+      <main class="body" id="main" tabindex="-1">${APP[A.step]()}</main>
+      ${footer()}`;
   },
   history() {
+    const q = (S.appFilter || "").trim().toLowerCase();
+    const shown = S.apps.filter((a) => !q || `${a.company} ${a.role}`.toLowerCase().includes(q));
+    const row = (a) => `<tr data-act="open-app" data-folder="${esc(a.folder)}"><td><b>${esc(a.company)}</b></td><td>${esc(a.role)}</td><td class="num">${when(a.created)}</td>
+      <td class="end"><div class="row-acts">
+        <button class="btn quiet sm" data-act="open-file" data-path="${esc(a.folder)}">Show in folder</button>
+        <button class="btn quiet sm" data-act="rename-app" data-folder="${esc(a.folder)}" aria-label="Rename ${esc(a.company)}, ${esc(a.role)}">Rename</button>
+        <button class="btn quiet sm subtle" data-act="delete-app" data-folder="${esc(a.folder)}" aria-label="Delete ${esc(a.company)}, ${esc(a.role)}">Delete</button>
+        <button class="btn secondary sm" data-act="open-app" data-folder="${esc(a.folder)}">Open</button></div></td></tr>`;
     return `<header class="head app-head" data-tauri-drag-region><div class="title" data-tauri-drag-region><h1 data-tauri-drag-region>Applications</h1></div></header>
       <main class="body" id="main" tabindex="-1"><div class="wrap single wide"><div class="col">
         ${errorNote()}
+        ${S.apps.length > 8 ? `<input class="input search" type="search" data-filter placeholder="Search by company or role" aria-label="Search applications" value="${esc(S.appFilter || "")}">` : ""}
         ${S.apps.length ? `<section class="card flush"><table class="table">
-          <thead><tr><th>Company</th><th>Role</th><th>Made</th><th><span class="sr">Open</span></th></tr></thead>
-          <tbody>${S.apps.map((a) => `<tr><td><b>${esc(a.company)}</b></td><td>${esc(a.role)}</td><td class="num">${when(a.created)}</td>
-            <td class="end"><button class="btn secondary sm" data-act="open-app" data-folder="${esc(a.folder)}">Open</button></td></tr>`).join("")}</tbody>
-        </table></section>` : `<section class="card"><p class="muted" style="margin:0">No applications yet. Your first one appears here once you make its CV.</p><div><button class="btn primary" data-act="screen" data-to="new">New application</button></div></section>`}
+          <thead><tr><th>Company</th><th>Role</th><th>Made</th><th><span class="sr">Actions</span></th></tr></thead>
+          <tbody>${shown.map(row).join("")}</tbody>
+        </table>${shown.length ? "" : `<p class="muted pad">No application matches \u201c${esc(S.appFilter)}\u201d.</p>`}</section>` : `<section class="card"><p class="muted" style="margin:0">No applications yet. Your first one appears here once you make its CV.</p><div><button class="btn primary" data-act="screen" data-to="new">New application</button></div></section>`}
       </div></div></main>`;
   },
   material() {
-    return `<header class="head app-head" data-tauri-drag-region><div class="title" data-tauri-drag-region><h1 data-tauri-drag-region>My material</h1><span data-tauri-drag-region>${S.dirty ? "Unsaved changes" : "Saved"}</span></div>
-        <div class="acts">${primary("Save changes", "save-material", { disabled: !S.dirty, busyLabel: "Saving" })}</div></header>
+    return `<header class="head app-head" data-tauri-drag-region><div class="title" data-tauri-drag-region><h1 data-tauri-drag-region>My material</h1></div></header>
       <main class="body" id="main" tabindex="-1"><div class="wrap">
         <div class="col">
           <div class="intro"><h2>Everything Claude can pick from</h2><p>Claude only uses what is here, for every application. Add anything that might help: the more it can choose from, the closer each CV fits.</p></div>
           ${errorNote()}${looseFlags()}${detailsCard()}${sectionCard("experience")}${sectionCard("education")}${listCard("skills")}
           ${sectionCard("projects")}${sectionCard("volunteering")}${listCard("certifications")}${listCard("languages")}
         </div>
-        ${summaryPanel()}
-      </div></main>`;
+        ${materialIndex()}
+      </div></main>
+      ${foot(`<span class="muted" data-save-state>${S.dirty ? "Unsaved changes" : "All changes saved"}</span>`, primary("Save changes", "save-material", { disabled: !S.dirty, busyLabel: "Saving" }))}`;
   },
 };
 
@@ -448,29 +544,30 @@ function evidenceText(ev) {
 const APP = {
   job() {
     const A = S.A;
-    const extra = A.route === "chat" ? chatSteps("the job ad and your material", "read-match", "copy-match") : "";
+    const extra = A.route === "chat" ? chatSteps("the job ad and your material", "copy-match") : "";
     const c = materialCounts();
     const words = A.job.trim() ? A.job.trim().split(/\s+/).length : 0;
     return `<div class="wrap">
       <div class="col">
-        ${errorNote()}
+        ${errorNote()}${workingPanel(`Claude reads the ad, then picks from your ${plural(c.ach, "achievement")}. This usually takes under a minute:`)}
+        <div data-dup>${dupNote()}</div>
         <section class="card">
-          <header><h3>The job</h3>${words ? `<span class="muted">${plural(words, "word")}</span>` : ""}</header>
+          <header><h2>The job</h2>${words ? `<span class="muted">${plural(words, "word")}</span>` : ""}</header>
           <div class="row wrap-sm">
-            <label class="field"><span>Company</span><input class="input" data-app="company" value="${esc(A.company)}" placeholder="For example Leeds Teaching Hospitals"></label>
+            <label class="field"><span>Company</span><input class="input" data-app="company" value="${esc(A.company)}" placeholder="For example Leeds NHS Trust"${errAttr("company")}>${fieldErr("company")}</label>
             <label class="field"><span>Role</span><input class="input" data-app="role" value="${esc(A.role)}" placeholder="For example Staff Nurse"></label>
           </div>
           <div class="row">
             <label class="field"><span>Link to the ad (optional)</span><input class="input" data-app="link" value="${esc(A.link)}" placeholder="https://..."></label>
             <button class="btn secondary" style="align-self:flex-end" data-act="fetch-job" ${A.link.trim() ? "" : "disabled"}>Get the ad from the link</button>
           </div>
-          <label class="field"><span>Job ad</span><textarea class="textarea job" data-app="job" placeholder="Paste the whole ad: duties, requirements and anything about the employer.">${esc(A.job)}</textarea></label>
+          <label class="field"><span>Job ad</span><textarea class="textarea job" data-app="job" placeholder="Paste the whole ad: duties, requirements and anything about the employer."${errAttr("job")}>${esc(A.job)}</textarea>${fieldErr("job")}</label>
         </section>
         ${routeCard(A, "How Claude matches it", extra)}
       </div>
       <aside class="aside"><section class="card">
-        <header><h3>Claude picks from your material</h3><button class="btn quiet" data-act="screen" data-to="material">Edit</button></header>
-        ${statsRow([[c.roles, "roles"], [c.ach, "achievements"], [c.skills, "skills"], [c.other, "projects and volunteering"]], 2)}
+        <header><h2>Claude picks from your material</h2><button class="btn quiet" data-act="screen" data-to="material">Edit</button></header>
+        <p class="lead">${countsLine(c)}.</p>
         <p class="muted" style="margin:0">It chooses and orders what fits this job. It never adds facts, and anything the ad asks for that you do not have is shown as missing.</p>
       </section></aside>
     </div>`;
@@ -484,7 +581,7 @@ const APP = {
     const roleCard = (sec, title) => {
       const items = S.material[sec] || [];
       if (!items.length) return "";
-      return `<section class="card"><header><h3>${title}</h3><span class="muted">Ticked items go on the CV, in this order</span></header>
+      return `<section class="card"><header><h2>${title}</h2><span class="muted">Ticked items go on the CV</span></header>
         ${items.map((e) => {
           const picked = sel[sec][e.id];
           const on = picked !== undefined;
@@ -501,7 +598,7 @@ const APP = {
         ${errorNote()}
         ${A.stale ? `<div class="note warn"><div><b>Your material changed since this match.</b> Check the picks, or go back to the job and match again.</div></div>` : ""}
         <section class="card">
-          <header><h3>What the ad asks for</h3><span class="muted">${n("met")} met, ${n("partial")} partly, ${n("missing")} missing</span></header>
+          <header><h2>What the ad asks for</h2><span class="muted">${n("met")} met, ${n("partial")} partly, ${n("missing")} missing</span></header>
           <ul class="reqs">${reqs.map((r) => {
             const [label, cls] = STATUS[r.status] || STATUS.missing;
             const ev = (r.evidence || []).map(evidenceText).filter(Boolean)[0];
@@ -509,16 +606,15 @@ const APP = {
           }).join("")}</ul>
           ${t.notes ? `<div class="note warn"><div><b>Worth knowing:</b> ${esc(t.notes)}</div></div>` : ""}
         </section>
-        <section class="card"><header><h3>Summary</h3><span class="muted">Top of the CV</span></header>
+        <section class="card"><header><h2>Summary</h2><span class="muted">Top of the CV</span></header>
           <textarea class="textarea" data-t="summary" style="min-height:96px">${esc(t.summary)}</textarea></section>
         ${roleCard("experience", "Experience")}
         ${roleCard("projects", "Projects")}
         ${roleCard("volunteering", "Volunteering")}
-        <section class="card"><header><h3>Skills</h3><span class="muted">${plural(t.skills.length, "skill")} on the CV</span></header>
+        <section class="card"><header><h2>Skills</h2><span class="muted">${plural(t.skills.length, "skill")} on the CV</span></header>
           <div class="chips">${S.material.skills.map((s) => `<button class="chip toggle${t.skills.includes(s) ? " on" : ""}" data-act="toggle-skill" data-skill="${esc(s)}" aria-pressed="${t.skills.includes(s)}">${esc(s)}</button>`).join("")}</div></section>
-        <section class="card"><header><h3>Cover letter</h3><span class="muted">Between \u201cDear Hiring Manager,\u201d and \u201cKind regards\u201d</span></header>
+        <section class="card"><header><h2>Cover letter</h2><span class="muted">Between \u201cDear Hiring Manager,\u201d and \u201cKind regards\u201d</span></header>
           <textarea class="textarea letter" data-t="cover_letter">${esc(t.cover_letter)}</textarea></section>
-        <div class="bar"><button class="btn secondary" data-act="app-step" data-to="job">Back to the job</button><div class="right">${primary("Make CV and letter", "build", { busyLabel: "Typesetting" })}</div></div>
       </div>
       <aside class="aside">${coverage()}</aside>
     </div>`;
@@ -529,26 +625,32 @@ const APP = {
     const pages = (A.pages || {})[A.tab] || [];
     const ats = A.ats || { checks: [], terms: [] };
     const found = ats.terms.filter((x) => x.found).length;
+    const z = S.zoom || 1;
+    const base = (path) => (path || "").split(/[\\/]/).pop();
     return `<div class="wrap docs">
       <section class="prev big ${S.busy ? "updating" : ""}" aria-busy="${!!S.busy}">
         <header><div class="seg" role="tablist">
           <button role="tab" aria-selected="${A.tab === "cv"}" class="${A.tab === "cv" ? "on" : ""}" data-act="tab" data-to="cv">CV</button>
           <button role="tab" aria-selected="${A.tab === "letter"}" class="${A.tab === "letter" ? "on" : ""}" data-act="tab" data-to="letter" ${A.files?.letter ? "" : "disabled"}>Cover letter</button></div>
-          <span class="muted">${S.busy ? `<span class="spin"></span>Updating` : pages.length ? plural(pages.length, "page") : ""}</span></header>
-        <div class="pages">${pages.map((p, i) => `<img alt="Page ${i + 1}" src="data:image/png;base64,${p}">`).join("") || `<p class="muted">No preview.</p>`}</div>
+          <span class="muted">${S.busy ? `<span class="spin"></span>Updating` : pages.length ? plural(pages.length, "page") : ""}</span>
+          <div class="zoom" role="group" aria-label="Zoom">
+            <button data-act="zoom" data-to="out" ${z <= ZOOMS[0] ? "disabled" : ""} title="${IS_MAC ? "\u2318" : "Ctrl"} minus">Smaller</button>
+            <button data-act="zoom" data-to="fit" aria-label="Fit to width" title="${IS_MAC ? "\u2318" : "Ctrl"} 0"><span class="tnum">${Math.round(z * 100)}%</span></button>
+            <button data-act="zoom" data-to="in" ${z >= ZOOMS[ZOOMS.length - 1] ? "disabled" : ""} title="${IS_MAC ? "\u2318" : "Ctrl"} plus">Larger</button></div></header>
+        <div class="pages${z === 1 ? " fit" : ""}" style="--zoom:${z}">${pages.map((p, i) => `<img alt="Page ${i + 1}" src="data:image/png;base64,${p}">`).join("") || `<p class="muted">No preview.</p>`}</div>
       </section>
       <aside class="aside">
         ${errorNote()}
         <section class="card">
-          <header><h3>Files</h3></header>
-          <div class="file-actions">
-            <button class="btn primary" data-act="open-file" data-path="${esc(A.files?.cv || "")}">Open CV (PDF)</button>
-            <button class="btn secondary" data-act="open-file" data-path="${esc(A.files?.letter || "")}" ${A.files?.letter ? "" : "disabled"}>Open cover letter</button>
-            <button class="btn quiet" data-act="open-file" data-path="${esc(A.folder || "")}">Show in folder</button>
-          </div>
+          <header><h2>Files</h2><span class="muted">In your CV Builder folder</span></header>
+          <ul class="files">
+            <li><span>${esc(base(A.files?.cv))}</span></li>
+            ${A.files?.letter ? `<li><span>${esc(base(A.files.letter))}</span><button class="btn quiet sm" data-act="open-file" data-path="${esc(A.files.letter)}">Open</button></li>` : ""}
+          </ul>
+          <div><button class="btn secondary" data-act="open-file" data-path="${esc(A.folder || "")}">Show in folder</button></div>
         </section>
         <section class="card">
-          <header><h3>Layout</h3></header>
+          <header><h2>Layout</h2></header>
           <p class="muted" style="margin:0 0 10px">Changes here make this CV and cover letter again.</p>
           <label class="field"><span class="sr">Template</span>
             <select class="input" data-act-change="doc-tpl">${(S.status?.templates || []).map((t) => `<option value="${esc(t.id)}" ${t.id === (A.template || S.status.template) ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>
@@ -557,11 +659,11 @@ const APP = {
           ${leftOutNote()}
         </section>
         <section class="card">
-          <header><h3>ATS check</h3><span class="muted">How a machine reads your CV</span></header>
+          <header><h2>ATS check</h2><span class="muted">How applicant tracking systems read your CV</span></header>
           <ul class="ats">${ats.checks.map((c) => `<li><span class="pill ${c.ok ? "ok" : "part"}">${c.ok ? "Pass" : "Check"}</span><div><b>${esc(c.label)}</b>${c.detail ? `<small>${esc(c.detail)}</small>` : ""}</div></li>`).join("")}</ul>
         </section>
         <section class="card">
-          <header><h3>Words from the ad</h3><span class="muted">${found} of ${ats.terms.length} on your CV</span></header>
+          <header><h2>Words from the ad</h2><span class="muted">${found} of ${ats.terms.length} on your CV</span></header>
           <div class="chips">${ats.terms.map((x) => `<span class="chip term${x.found ? " on" : ""}">${esc(x.term)}</span>`).join("")}</div>
           <p class="muted" style="margin:0">Missing words are not added for you: they only belong on your CV if they are true. Add real experience of them in My material.</p>
         </section>
@@ -613,13 +715,29 @@ function coverage() {
   const n = (s) => reqs.filter((r) => r.status === s).length;
   const roles = Object.keys(t.selection.experience).length;
   const ach = Object.values(t.selection).reduce((k, sec) => k + Object.values(sec).reduce((a, l) => a + l.length, 0), 0);
-  return `<section class="card"><header><h3>This application</h3></header>
-    ${statsRow([[n("met"), "requirements met"], [n("partial") + n("missing"), "partly or missing"], [roles, "roles"], [ach, "achievements picked"]], 2)}
-    <p class="muted" style="margin:0">Untick anything you would rather leave out. A one-page CV holds about 12 to 16 achievements.</p>
+  const over = ach > 16;
+  return `<section class="card"><header><h2>This application</h2></header>
+    <dl class="sum">
+      <div><dt>The ad asks for</dt><dd>${n("met")} met, ${n("partial")} partly, ${n("missing")} missing</dd></div>
+      <div><dt>On the CV</dt><dd>${plural(roles, "role")}, <span class="${over ? "over" : ""}">${plural(ach, "achievement")}</span></dd></div>
+    </dl>
+    <p class="muted" style="margin:0">${over ? `That is more than the 12 to 16 achievements a one-page CV holds.${S.A.onePage ? " The ones that match this job least are left out to fit." : " Untick some, or fit the CV on one page."}`
+                                           : "Untick anything you would rather leave out. A one-page CV holds about 12 to 16 achievements."}</p>
     ${onePageCheck()}
-    ${S.A.onePage && ach > 16 ? `<p class="note neutral"><span>With ${ach} picked, some that match this job least may be left out to fit.</span></p>` : ""}
   </section>`;
 }
+
+// On the Job step: the same company and role was applied for before.
+function dupNote() {
+  const A = S.A;
+  if (A.folder || !A.company.trim()) return "";
+  const prev = S.apps.find((a) => same(a.company, A.company) && same(a.role, A.role));
+  if (!prev) return "";
+  return `<div class="note info"><div>You made an application for ${esc(prev.company)}${prev.role ? `, ${esc(prev.role)}` : ""} on ${when(prev.created)}.
+    <button class="btn quiet sm" data-act="open-app" data-folder="${esc(prev.folder)}">Open it</button></div></div>`;
+}
+
+const ZOOMS = [0.6, 0.8, 1, 1.25, 1.5, 2];
 
 // ---- actions ----------------------------------------------------------------
 // The focused control as a selector, so a re-render can put keyboard focus back on it.
@@ -635,12 +753,17 @@ function focusedSelector() {
   return null;
 }
 
-async function run(label, fn) {
-  if (S.busy) return; // one job at a time: a double click must not ask Claude twice
+// One job at a time: a double click must not ask Claude twice. `fn` gets `alive()`, false once
+// the user has pressed Cancel, so a late answer is dropped instead of changing the screen.
+let runSeq = 0;
+async function run(label, fn, { cancel = false } = {}) {
+  if (S.busy) return;
   const focus = focusedSelector();
-  S.busy = label; S.error = null; render(focus); say(label);
-  try { await fn(); } catch (e) { S.error = e.message; say(e.message); }
-  S.busy = null; render(focusedSelector() || focus); // where the user is now, if they moved on
+  const tok = ++runSeq; const alive = () => tok === runSeq;
+  S.busy = label; S.canCancel = cancel; S.busyStart = Date.now(); S.error = null; S.fieldError = null; render(focus); say(label);
+  try { await fn(alive); } catch (e) { if (alive()) { S.error = e.message; say(e.message); } }
+  if (!alive()) return;
+  S.busy = null; S.canCancel = false; render(focusedSelector() || focus); // where the user is now, if they moved on
   // A layout change made while the CV was being made: make it again with the latest settings.
   if (S.pendingBuild) { S.pendingBuild = false; ACTIONS.build(); }
 }
@@ -669,11 +792,11 @@ function setupGo(step) {
     if (tpl && S.status) S.status.template = (await api("save_template", { template: tpl })).template;
     S.step = "done";
   });
-  S.step = step; S.error = null; render(); $("#main").scrollTop = 0;
+  S.step = step; S.error = null; S.fieldError = null; render(); $("#main").scrollTop = 0;
   say(`Step: ${SETUP_STEPS.find(([k]) => k === step)?.[1] || "Done"}`);
 }
 
-function appStep(step) { if (step !== "job" && !S.A.t) step = "job"; S.A.step = step; S.error = null; render(); $("#main").scrollTop = 0; say(`Step: ${APP_STEPS.find(([k]) => k === step)[1]}`); }
+function appStep(step) { if (step !== "job" && !S.A.t) step = "job"; S.A.step = step; S.error = null; S.fieldError = null; render(); $("#main").scrollTop = 0; say(`Step: ${APP_STEPS.find(([k]) => k === step)[1]}`); }
 
 function hasContent(m) {
   return ["experience", "education", "projects", "volunteering"].some((k) => (m?.[k] || []).some((e) => e.title || e.organisation))
@@ -689,10 +812,24 @@ function editedMaterial() {
 
 function jobReady() {
   const A = S.A;
-  if (!A.company.trim()) { S.error = "Add the company name."; render("[data-app=company]"); return false; }
-  if (A.job.trim().split(/\s+/).length < 40) { S.error = "Paste the full job ad: Claude needs the duties and requirements, not just the title."; render("[data-app=job]"); return false; }
+  if (!A.company.trim()) { fieldProblem("company", "Add the company name.", "[data-app=company]"); return false; }
+  if (A.job.trim().split(/\s+/).length < 40) { fieldProblem("job", "Paste the full job ad: Claude needs the duties and requirements, not just the title.", "[data-app=job]"); return false; }
   return true;
 }
+
+// A match whose picks and edits are not in a CV yet: leaving it loses work, and a paid call.
+const matchUnsaved = () => !!(S.A?.t && (!S.A.files || S.A.edited));
+async function leaveMatch() {
+  if (!matchUnsaved()) return true;
+  const r = await ask({ title: "Leave without making the CV?",
+    text: `Your picks and edits for ${S.A.company || "this job"} are not in a CV yet, so they would be lost.`,
+    buttons: [["cancel", "Stay", "quiet"], ["leave", "Leave without making it", "secondary"], ["build", "Make CV and letter", "primary"]] });
+  if (r === "build") { S.screen = "new"; ACTIONS.build(); }
+  return r === "leave";
+}
+
+// The Applications row's folder, and its listing.
+const appFor = (folder) => S.apps.find((a) => a.folder === folder);
 const appArgs = () => ({ company: S.A.company, role: S.A.role, job_text: S.A.job });
 
 async function copyPrompt(get, holder) {
@@ -704,19 +841,30 @@ async function copyPrompt(get, holder) {
 }
 
 const ACTIONS = {
-  theme: (el) => { window.cvbTheme.set(el.dataset.to); render(); },
+  theme: (el) => { window.cvbTheme.set(el.dataset.to); render(); refreshSettings(`[data-act=theme][data-to=${el.dataset.to}]`); },
   // setup
   pick: () => { S.file = null; render(); $("#fileInput")?.click(); },
-  "save-key": async () => {
-    const key = $("#keyInput").value.trim();
-    if (!key) { S.error = "Paste your API key first."; render("#keyInput"); return; }
-    await run("Saving your key", async () => { await api("save_api_key", { key }); S.status = await api("status"); S.keyDraft = ""; toast("Key saved in your system keychain"); });
+  "save-key": async (el) => {
+    const input = (el.closest(".dialog") || document).querySelector("#keyInput");
+    const key = input.value.trim();
+    if (!key) { fieldProblem("key", "Paste your API key first.", "#keyInput"); refreshSettings("#keyInput"); return; }
+    try {
+      await api("save_api_key", { key }); S.status = await api("status"); S.keyDraft = ""; S.fieldError = null;
+      toast("Key saved in your system keychain");
+    } catch (e) { S.fieldError = { k: "key", msg: e.message }; }
+    render(); refreshSettings("#keyInput");
   },
-  "read-key": () => run("Claude is reading your CV", async () => accept(await api("import_with_key", { text: S.file.text }))),
+  "remove-key": async () => {
+    try { await api("save_api_key", { key: "" }); S.status = await api("status"); } catch (e) { toast(e.message); return; }
+    S.route = "chat"; if (S.A) S.A.route = "chat";
+    toast("Key removed. CV Builder uses the free Claude chat route."); render(); refreshSettings("[data-act=settings-close]");
+  },
+  "read-key": () => run("Claude is reading your CV", async (alive) => { const m = await api("import_with_key", { text: S.file.text }); if (alive()) accept(m); }, { cancel: true }),
+  "cancel-run": () => { runSeq++; S.busy = null; S.canCancel = false; render(); say("Stopped"); },
   "copy-prompt": () => copyPrompt(async () => (await api("import_prompt", { text: S.file.text })).prompt, S),
   "read-reply": () => {
     const reply = $("#replyInput").value.trim();
-    if (!reply) { S.error = "Paste Claude's reply into the box first."; render("#replyInput"); return; }
+    if (!reply) { fieldProblem("reply", "Paste Claude's reply into the box first.", "#replyInput"); return; }
     S.reply = reply;
     return run("Reading Claude's reply", async () => accept(await api("parse_import_reply", { reply })));
   },
@@ -724,11 +872,28 @@ const ACTIONS = {
   "setup-goto": (el) => setupGo(el.dataset.to),
   "enter-app": async () => { S.mode = "app"; S.screen = "new"; S.A = newApp(); await refreshApps(); render("[data-app=company]"); },
   // material editing
+  "route-switch": (el) => { const r = S.mode === "setup" ? S : S.A; r.route = S.route = el.dataset.to; S.error = null; render(`[data-act=route-switch]`); },
   "add-ach": (el) => { const { sec, i } = el.dataset; S.material[sec][i].achievements.push(""); editedMaterial(); render(`[data-path="${sec}.${i}.achievements.${S.material[sec][i].achievements.length - 1}"]`); },
-  "del-ach": (el) => { const { sec, i, j } = el.dataset; S.material[sec][i].achievements.splice(+j, 1); editedMaterial(); render(); },
+  // Removals can be undone from the toast; nothing is final until Save in any case.
+  "del-ach": (el) => {
+    const { sec, i, j } = el.dataset; const list = S.material[sec][i].achievements; const gone = list.splice(+j, 1)[0];
+    editedMaterial(); render();
+    if (gone.trim()) toast(`Removed the ${SECTION[sec].ach}`, () => { list.splice(+j, 0, gone); editedMaterial(); render(`[data-path="${sec}.${i}.achievements.${j}"]`); });
+  },
   "add-entry": (el) => { const { sec } = el.dataset; S.material[sec].push(newEntry()); editedMaterial(); render(`[data-path="${sec}.${S.material[sec].length - 1}.title"]`); },
-  "del-entry": (el) => { const { sec, i } = el.dataset; const gone = S.material[sec].splice(+i, 1)[0]; editedMaterial(); render(); toast(`Removed ${gone.title || "the entry"}`); },
-  "del-chip": (el) => { S.material[el.dataset.key].splice(+el.dataset.i, 1); editedMaterial(); render(`[data-chip="${el.dataset.key}"]`); },
+  "del-entry": (el) => {
+    const { sec, i } = el.dataset; const gone = S.material[sec].splice(+i, 1)[0]; editedMaterial(); render();
+    toast(`Removed ${gone.title || `the ${SECTION[sec].one}`}`, () => { S.material[sec].splice(+i, 0, gone); editedMaterial(); render(`[data-path="${sec}.${i}.title"]`); });
+  },
+  "del-chip": (el) => {
+    const { key, i } = el.dataset; const gone = S.material[key].splice(+i, 1)[0]; editedMaterial(); render(`[data-chip="${key}"]`);
+    toast(`Removed ${gone}`, () => { S.material[key].splice(+i, 0, gone); editedMaterial(); render(`[data-chip="${key}"]`); });
+  },
+  jump: (el) => {
+    const t = $(`#${el.dataset.to}`); if (!t) return;
+    t.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    t.setAttribute("tabindex", "-1"); t.focus({ preventScroll: true });
+  },
   "dismiss-flag": (el) => { S.material.flags.splice(+el.dataset.i, 1); editedMaterial(); render(); },
   "save-material": () => run("Saving your material", async () => {
     const out = await api("save_material", { material: S.material });
@@ -752,29 +917,33 @@ const ACTIONS = {
   "fetch-job": () => run("Getting the ad", async () => { S.A.job = (await api("fetch_job", { url: S.A.link })).text; toast("Ad copied in. Check it is the right job."); }),
   match: () => {
     if (!jobReady()) return;
-    return run("Claude is matching the ad to your material", async () => { S.A.t = await api("tailor_with_key", appArgs()); S.A.stale = false; appStep("match"); });
+    return run("Claude is matching the ad to your material", async (alive) => {
+      const t = await api("tailor_with_key", appArgs()); if (!alive()) return;
+      S.A.t = t; S.A.stale = false; S.A.edited = false; appStep("match");
+    }, { cancel: true });
   },
   "copy-match": () => { if (jobReady()) copyPrompt(async () => (await api("tailor_prompt", appArgs())).prompt, S.A); },
   "read-match": () => {
+    if (!jobReady()) return;
     const reply = $("#replyInput").value.trim();
-    if (!reply) { S.error = "Paste Claude's reply into the box first."; render("#replyInput"); return; }
+    if (!reply) { fieldProblem("reply", "Paste Claude's reply into the box first.", "#replyInput"); return; }
     S.A.reply = reply;
-    return run("Reading Claude's reply", async () => { S.A.t = await api("parse_tailor_reply", { reply }); S.A.stale = false; appStep("match"); });
+    return run("Reading Claude's reply", async () => { S.A.t = await api("parse_tailor_reply", { reply }); S.A.stale = false; S.A.edited = false; appStep("match"); });
   },
   "toggle-skill": (el) => {
     const s = el.dataset.skill; const list = S.A.t.skills; const i = list.indexOf(s);
     if (i >= 0) list.splice(i, 1); else list.push(s);
-    render();
+    S.A.edited = true; render();
   },
   build: () => {
     if (S.busy) { S.pendingBuild = true; return; }
     if (!S.A.company.trim()) { S.error = "Add the company name on the Job step first."; render(); return; }
-    return run(S.A.onePage ? "Typesetting and fitting your CV on one page" : "Typesetting your CV and cover letter", async () => {
+    return run(S.A.onePage ? "Making your CV and fitting it on one page" : "Making your CV and cover letter", async () => {
       const out = await api("build_documents", { ...appArgs(), job_link: S.A.link, tailored: S.A.t, folder: S.A.folder, created: S.A.created,
                                                    template: S.A.template || S.status?.template, one_page: !!S.A.onePage,
                                                    hide: S.A.hide || [] });
       Object.assign(S.A, { folder: out.folder, files: out.files, ats: out.ats, pages: out.pages, created: out.created, tab: "cv",
-                           leftOut: out.left_out || [], compact: !!out.compact });
+                           leftOut: out.left_out || [], compact: !!out.compact, edited: false });
       say(`Done: ${plural(out.pages.cv.length, "page")}`);
       await refreshApps();
       appStep("docs");
@@ -790,8 +959,35 @@ const ACTIONS = {
     catch (e) { S.update.installing = false; render(); toast(e.message); }
   },
   "open-file": (el) => { if (el.dataset.path) api("open_path", { path: el.dataset.path }).catch((e) => toast(e.message)); },
-  "open-app": (el) => run("Opening the application", async () => {
-    const rec = await api("load_application", { folder: el.dataset.folder });
+  zoom: (el) => {
+    const i = ZOOMS.indexOf(S.zoom || 1);
+    S.zoom = el.dataset.to === "fit" ? 1 : ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i + (el.dataset.to === "in" ? 1 : -1)))];
+    render(`[data-act=zoom][data-to=${el.dataset.to}]`);
+  },
+  settings: () => openSettings(),
+  "settings-close": () => settingsDlg?.close(),
+  "rename-app": (el) => renameApp(el.dataset.folder),
+  "delete-app": async (el) => {
+    const a = appFor(el.dataset.folder); if (!a) return;
+    const r = await ask({ title: `Delete ${a.company}${a.role ? `, ${a.role}` : ""}?`,
+      text: "This deletes its CV, cover letter and match from this computer. It cannot be undone.",
+      buttons: [["cancel", "Cancel", "quiet"], ["delete", "Delete", "danger"]], focus: "cancel" });
+    if (r !== "delete") return;
+    await run("Deleting the application", async () => {
+      await api("delete_application", { folder: a.folder });
+      if (S.A?.folder === a.folder) S.A = newApp();
+      await refreshApps(); toast(`Deleted ${a.company}`);
+    });
+  },
+  "open-app": async (el) => {
+    if (S.screen === "new" && S.A?.folder === el.dataset.folder) return;
+    if (!(await leaveMatch())) return;
+    return openApp(el.dataset.folder);
+  },
+};
+
+const openApp = (folder) => run("Opening the application", async () => {
+    const rec = await api("load_application", { folder });
     S.screen = "new";
     if (rec.version === 2 && rec.tailored) {
       S.A = { ...newApp(), company: rec.company, role: rec.role, link: rec.job_link || "", job: rec.job_description || "", t: rec.tailored,
@@ -801,8 +997,7 @@ const ACTIONS = {
       S.A = { ...newApp(), company: rec.company || "", role: rec.role || "", link: rec.job_link || "", job: rec.job_description || "" };
       toast("Made with the old version: match it again to make new documents.");
     }
-  }),
-};
+  });
 
 // ---- events -----------------------------------------------------------------
 document.addEventListener("click", (ev) => {
@@ -812,10 +1007,22 @@ document.addEventListener("click", (ev) => {
 function refreshHead() {
   // First edit in My material: show "Unsaved" and enable Save without re-rendering under the caret.
   const b = $("[data-act=save-material]"); if (b) b.disabled = false;
-  const sub = $(".app-head .title span"); if (sub && S.screen === "material") sub.textContent = "Unsaved changes";
+  const st = $("[data-save-state]"); if (st) st.textContent = "Unsaved changes";
 }
+const FIELD_OF = { company: "[data-app=company]", job: "[data-app=job]", reply: "#replyInput", key: "#keyInput" };
 document.addEventListener("input", (ev) => {
   const el = ev.target;
+  // Typing in a field with a problem clears its message.
+  if (S.fieldError && el.matches(FIELD_OF[S.fieldError.k] || "-")) {
+    document.querySelectorAll(`#err-${S.fieldError.k}`).forEach((n) => n.remove());
+    el.removeAttribute("aria-invalid"); el.removeAttribute("aria-describedby"); S.fieldError = null;
+  }
+  if (el.classList.contains("ach-in")) fitHeight(el);
+  if ("filter" in el.dataset) {
+    S.appFilter = el.value;
+    const pos = el.selectionStart; render("[data-filter]"); const f = $("[data-filter]"); f?.setSelectionRange(pos, pos);
+    return;
+  }
   if ("links" in el.dataset) {
     S.material.details.links = parseLinks(el.value);
     const shown = $("[data-links-shown]"), links = S.material.details.links;
@@ -826,9 +1033,12 @@ document.addEventListener("input", (ev) => {
   if (el.dataset.app) {
     const k = el.dataset.app; S.A[k] = el.value; S.A.prompt = null;
     if (k === "link") { const b = $("[data-act=fetch-job]"); if (b) b.disabled = !el.value.trim(); }
-    if (k === "company" || k === "role") { const h = $(".app-head .title"); if (h) h.innerHTML = `<h1>${esc(S.A.company || "New application")}</h1>${S.A.role ? `<span>${esc(S.A.role)}</span>` : ""}`; }
+    if (k === "company" || k === "role") {
+      const h = $(".app-head .title"); if (h) h.innerHTML = `<h1 data-tauri-drag-region>${esc(S.A.company || "New application")}</h1>${S.A.role ? `<span data-tauri-drag-region>${esc(S.A.role)}</span>` : ""}`;
+      const d = $("[data-dup]"); if (d) d.innerHTML = dupNote();
+    }
   }
-  if (el.dataset.t) S.A.t[el.dataset.t] = el.value;
+  if (el.dataset.t) { S.A.t[el.dataset.t] = el.value; S.A.edited = true; }
   if (el.id === "keyInput") S.keyDraft = el.value;
   if (el.id === "replyInput") (S.mode === "setup" ? S : S.A).reply = el.value;
 });
@@ -852,13 +1062,13 @@ document.addEventListener("change", (ev) => {
     const list = S.A.t.selection[el.dataset.sec][el.dataset.id]; const i = +el.dataset.i;
     const at = list.indexOf(i);
     if (el.checked && at < 0) list.push(i); else if (!el.checked && at >= 0) list.splice(at, 1);
-    render();
+    S.A.edited = true; render();
   }
   if (act === "toggle-entry") {
     const sec = S.A.t.selection[el.dataset.sec];
     if (el.checked) sec[el.dataset.id] = findEntry(el.dataset.sec, el.dataset.id).achievements.map((_, i) => i).slice(0, 2);
     else delete sec[el.dataset.id];
-    render();
+    S.A.edited = true; render();
   }
 });
 // Keep "Show what was left out" open across re-renders once the user opens it.
@@ -867,7 +1077,13 @@ document.addEventListener("toggle", (ev) => {
 }, true);
 document.addEventListener("keydown", (ev) => {
   const el = ev.target;
-  if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
+  if ($(".dialog-back")) return; // a dialog is open: its own keys only
+  const mod = ev.ctrlKey || ev.metaKey;
+  if (mod && ev.key === "," && S.mode === "app") { ev.preventDefault(); openSettings(); return; }
+  if (mod && S.mode === "app" && S.screen === "new" && S.A?.step === "docs" && ["=", "+", "-", "0"].includes(ev.key)) {
+    ev.preventDefault(); ACTIONS.zoom({ dataset: { to: ev.key === "0" ? "fit" : ev.key === "-" ? "out" : "in" } }); return;
+  }
+  if (mod && ev.key === "Enter") {
     const p = $("[data-primary]:not([disabled])"); if (p) { ev.preventDefault(); p.click(); } return;
   }
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s" && S.mode === "app" && S.dirty) { ev.preventDefault(); ACTIONS["save-material"](); return; }
@@ -891,8 +1107,9 @@ document.addEventListener("drop", (ev) => {
 });
 
 // Anything unexpected: say so instead of leaving a blank screen.
-window.addEventListener("error", (ev) => { console.error(ev.error); toast(`Something went wrong: ${ev.message}`); });
-window.addEventListener("unhandledrejection", (ev) => { console.error(ev.reason); toast(`Something went wrong: ${ev.reason?.message || ev.reason}`); });
+const OOPS = "Something went wrong. Try again, and if it keeps happening, restart CV Builder.";
+window.addEventListener("error", (ev) => { console.error(ev.error); toast(OOPS); });
+window.addEventListener("unhandledrejection", (ev) => { console.error(ev.reason); toast(OOPS); });
 
 // ---- window frame -----------------------------------------------------------
 // The window has no system title bar: the header is the drag area. Windows gets its own
@@ -905,20 +1122,33 @@ function windowFrame() {
   if (mac) document.documentElement.classList.add("vibrant");
   const win = window.__TAURI__.window.getCurrentWindow();
   // Every way of closing (our button, Alt+F4, the Mac red light, the taskbar) asks first
-  // when My material has unsaved changes.
+  // when My material has unsaved changes, or a match is not made into a CV yet.
   let closing = false;
   win.onCloseRequested(async (ev) => {
-    if (closing || !S.dirty) return;
+    if (closing || (!S.dirty && !matchUnsaved())) return;
     ev.preventDefault();
-    const choice = await askClose();
-    if (choice === "cancel") return;
-    if (choice === "save") {
-      try { const out = await api("save_material", { material: S.material }); S.material = out.material; S.dirty = false; }
-      catch (e) { toast(`Could not save: ${e.message}`); return; }
+    if (S.dirty) {
+      const choice = await ask({ title: "Save your changes first?", text: "You have edits in My material that are not saved yet.",
+        buttons: [["cancel", "Cancel", "quiet"], ["discard", "Close without saving", "secondary"], ["save", "Save and close", "primary"]] });
+      if (choice === "cancel") return;
+      if (choice === "save") {
+        try { const out = await api("save_material", { material: S.material }); S.material = out.material; S.dirty = false; }
+        catch (e) { toast(`Could not save: ${e.message}`); return; }
+      }
+    }
+    if (matchUnsaved()) {
+      const choice = await ask({ title: "Close without making the CV?", text: `Your picks and edits for ${S.A.company || "this job"} are not in a CV yet, so they would be lost.`,
+        buttons: [["cancel", "Cancel", "quiet"], ["close", "Close anyway", "secondary"]] });
+      if (choice !== "close") return;
     }
     closing = true; S.dirty = false; win.close();
   });
   if (mac) return;
+  // Windows: a 32px title strip across the window holds the caption buttons, as in Windows 11
+  // Settings, so the page header below has its full width.
+  const strip = document.createElement("div");
+  strip.className = "titlebar"; strip.setAttribute("data-tauri-drag-region", "");
+  document.body.prepend(strip);
   const box = document.createElement("div");
   box.className = "winctl";
   box.innerHTML = `<button data-w="min" aria-label="Minimise">\uE921</button><button data-w="max" id="win-max" aria-label="Maximise">\uE922</button><button data-w="close" class="close" aria-label="Close">\uE8BB</button>`;
@@ -935,29 +1165,89 @@ function windowFrame() {
   win.onResized(sync); sync();
 }
 
-// A small dialog that blocks the window until answered: "save", "discard" or "cancel".
-function askClose() {
+// ---- dialogs ------------------------------------------------------------------
+// A dialog over the window: Escape closes it and Tab stays inside it.
+function modal(inner, { onClose, role = "dialog" } = {}) {
+  const back = document.createElement("div");
+  back.className = "dialog-back";
+  back.innerHTML = `<div class="dialog" role="${role}" aria-modal="true" aria-labelledby="dlgT">${inner}</div>`;
+  const prev = document.activeElement;
+  let open = true;
+  const close = () => { if (!open) return; open = false; back.remove(); document.removeEventListener("keydown", key, true); prev?.focus?.(); onClose?.(); };
+  const key = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+    if (e.key === "Tab") {
+      const f = [...back.querySelectorAll("button:not([disabled]), input, select, textarea, summary")];
+      const i = f.indexOf(document.activeElement);
+      e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length]?.focus();
+    }
+  };
+  document.addEventListener("keydown", key, true);
+  document.body.append(back);
+  return { back, close };
+}
+
+// A question with fixed answers: resolves to the chosen button's value, "cancel" on Escape.
+function ask({ title, text, buttons, focus }) {
   return new Promise((resolve) => {
-    const back = document.createElement("div");
-    back.className = "dialog-back";
-    back.innerHTML = `<div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlgT" aria-describedby="dlgD">
-      <h2 id="dlgT">Save your changes first?</h2>
-      <p id="dlgD">You have edits in My material that are not saved yet.</p>
-      <div class="dialog-acts"><button class="btn quiet" data-r="cancel">Cancel</button><button class="btn secondary" data-r="discard">Close without saving</button><button class="btn primary" data-r="save">Save and close</button></div></div>`;
-    const prev = document.activeElement;
-    const done = (r) => { back.remove(); document.removeEventListener("keydown", key, true); prev?.focus?.(); resolve(r); };
-    const key = (e) => {
-      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done("cancel"); }
-      if (e.key === "Tab") { // keep focus inside the dialog
-        const b = [...back.querySelectorAll("button")]; const i = b.indexOf(document.activeElement);
-        e.preventDefault(); b[(i + (e.shiftKey ? b.length - 1 : 1)) % b.length].focus();
-      }
-    };
-    back.addEventListener("click", (e) => { const r = e.target.closest("[data-r]")?.dataset.r; if (r) { e.stopPropagation(); done(r); } });
-    document.addEventListener("keydown", key, true);
-    document.body.append(back);
-    back.querySelector("[data-r=save]").focus();
+    let answer = "cancel";
+    const m = modal(`<h2 id="dlgT">${esc(title)}</h2><p>${esc(text)}</p>
+      <div class="dialog-acts">${buttons.map(([v, label, cls]) => `<button class="btn ${cls}" data-r="${v}">${esc(label)}</button>`).join("")}</div>`,
+      { role: "alertdialog", onClose: () => resolve(answer) });
+    m.back.addEventListener("click", (e) => { const r = e.target.closest("[data-r]")?.dataset.r; if (r) { e.stopPropagation(); answer = r; m.close(); } });
+    (focus ? m.back.querySelector(`[data-r=${focus}]`) : m.back.querySelector(".dialog-acts .btn:last-child")).focus();
   });
+}
+
+function renameApp(folder) {
+  const a = appFor(folder); if (!a) return;
+  const m = modal(`<h2 id="dlgT">Rename application</h2><p>Changes the name it is listed under. Its files keep their names.</p>
+    <div class="row wrap-sm"><label class="field"><span>Company</span><input class="input" id="rnC" value="${esc(a.company)}"></label>
+      <label class="field"><span>Role</span><input class="input" id="rnR" value="${esc(a.role)}"></label></div>
+    <p class="field-err" id="rnE" role="alert" hidden></p>
+    <div class="dialog-acts"><button class="btn quiet" data-r="cancel">Cancel</button><button class="btn primary" data-r="save">Save</button></div>`);
+  const save = async () => {
+    const company = m.back.querySelector("#rnC").value.trim(), role = m.back.querySelector("#rnR").value.trim();
+    try { await api("rename_application", { folder, company, role }); }
+    catch (e) { const err = m.back.querySelector("#rnE"); err.textContent = e.message; err.hidden = false; return; }
+    if (S.A?.folder === folder) Object.assign(S.A, { company, role });
+    m.close(); await refreshApps(); render(); toast("Renamed");
+  };
+  m.back.addEventListener("click", (e) => { const r = e.target.closest("[data-r]")?.dataset.r; if (r === "cancel") m.close(); if (r === "save") save(); });
+  m.back.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input")) { e.preventDefault(); save(); } });
+  m.back.querySelector("#rnC").select();
+}
+
+// Settings: appearance, the Claude key, where the files are, and template credits.
+let settingsDlg = null;
+function settingsHtml() {
+  const st = S.status || {};
+  const list = st.templates || [];
+  const key = st.has_key
+    ? `<p>Saved in your system keychain. Matching with it uses credit from your Claude Console account.</p>
+       <div><button class="btn secondary sm" data-act="remove-key">Remove key</button></div>`
+    : `<p>No key saved, so CV Builder uses the free Claude chat route.</p>
+       <div class="row"><input class="input" type="password" id="keyInput" placeholder="sk-ant-..." autocomplete="off" aria-label="Claude API key"${errAttr("key")}>
+         <button class="btn secondary" data-act="save-key">Save key</button></div>${fieldErr("key")}${keyHelp()}`;
+  return `<h2 id="dlgT">Settings</h2>
+    <section class="set"><h3>Appearance</h3>${themeSwitch()}<p>Auto follows your ${IS_MAC ? "Mac" : "Windows"} setting.</p></section>
+    <section class="set"><h3>Claude API key</h3>${key}</section>
+    <section class="set"><h3>Your files</h3><p class="path">${esc(st.data_folder || "")}</p>
+      <div><button class="btn secondary sm" data-act="open-file" data-path="${esc(st.data_folder || "")}">Show folder</button></div></section>
+    <section class="set"><h3>Template credits</h3><p class="credits">${list.map((t) => `${esc(t.name)}: ${esc(t.credit)}`).join(" ")}</p></section>
+    <div class="dialog-acts"><button class="btn primary" data-act="settings-close">Done</button></div>`;
+}
+function openSettings() {
+  if (settingsDlg) return;
+  S.fieldError = null;
+  settingsDlg = modal(settingsHtml(), { onClose: () => { settingsDlg = null; S.fieldError = null; } });
+  settingsDlg.back.querySelector(".dialog").classList.add("wide");
+  settingsDlg.back.querySelector("[aria-pressed=true]")?.focus();
+}
+function refreshSettings(focusSel) {
+  if (!settingsDlg) return;
+  settingsDlg.back.querySelector(".dialog").innerHTML = settingsHtml();
+  if (focusSel) settingsDlg.back.querySelector(focusSel)?.focus();
 }
 
 // ---- start ------------------------------------------------------------------
