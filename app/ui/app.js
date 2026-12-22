@@ -99,11 +99,9 @@ function afterRender() {
 // Finished steps are buttons back to that step; the current and later steps are plain text
 // (and part of the window's drag area).
 function stepsBar(steps, at, act) {
-  return `<ol class="steps" aria-label="Steps" data-tauri-drag-region>${steps.map(([key, label], i) => {
-    const inner = (drag) => `<span class="n"${drag}><b${drag}>${i + 1}</b></span><span class="t"${drag}>${label}</span>`;
-    if (i < at) return `<li class="done"><button class="step" data-act="${act}" data-to="${key}" title="Back to ${label}">${inner("")}<span class="sr">, done</span></button></li>`;
-    return `<li class="${i === at ? "cur" : ""}"${i === at ? ' aria-current="step"' : ""} data-tauri-drag-region>${inner(' data-tauri-drag-region')}</li>`;
-  }).join("")}</ol>`;
+  return `<ol class="steps" aria-label="Steps" data-tauri-drag-region>${steps.map(([key, label], i) =>
+    i < at ? `<li class="done"><button class="step" data-act="${act}" data-to="${key}" title="Back to ${label}">${label}<span class="sr">, done</span></button></li>`
+           : `<li class="${i === at ? "cur" : ""}"${i === at ? ' aria-current="step"' : ""} data-tauri-drag-region>${label}</li>`).join("")}</ol>`;
 }
 
 function errorNote() { return S.error ? `<div class="note bad" role="alert"><div>${esc(S.error)}</div></div>` : ""; }
@@ -113,12 +111,16 @@ const fieldErr = (k) => S.fieldError?.k === k ? `<p class="field-err" id="err-${
 const errAttr = (k) => S.fieldError?.k === k ? ` aria-invalid="true" aria-describedby="err-${k}"` : "";
 function fieldProblem(k, msg, focusSel) { S.error = null; S.fieldError = { k, msg }; render(focusSel); }
 
-// The step's main action, in the footer. A Mac shows its shortcut as a tooltip, as Mac apps do.
+// The step's main action, in the footer. Its keyboard shortcut is in the tooltip.
 function primary(label, act, { disabled = false, busyLabel = "Working", extra = "" } = {}) {
-  const hint = IS_MAC ? "" : `<kbd>${MOD_KEY}</kbd>`;
   return S.busy ? `<button class="btn primary lg busy" disabled><span class="spin"></span>${esc(busyLabel)}</button>`
-                : `<button class="btn primary lg" data-act="${act}" ${extra} data-primary title="${MOD_KEY}" ${disabled ? "disabled" : ""}>${label}${hint}</button>`;
+                : `<button class="btn primary lg" data-act="${act}" ${extra} data-primary title="${MOD_KEY}" ${disabled ? "disabled" : ""}>${label}</button>`;
 }
+
+// The free route's main action follows its order: copy the prompt, then read Claude's reply.
+const chatPrimary = (r, readAct, copyAct) => r.copied || (r.reply || "").trim() ? primary("Read the reply", readAct, { busyLabel: "Reading" }) : primary("Copy prompt", copyAct);
+// Redraw only the footer, so the caret stays where the user is typing.
+function refreshFoot() { const f = $(".foot"); if (f) f.outerHTML = S.mode === "setup" ? SETUP_FOOT[S.step]() : appFoot(); }
 
 // The footer under every step: going back on the left, the step's main action on the right.
 function foot(left, right) {
@@ -188,7 +190,7 @@ function routeCard(r, title, extra = "") {
 function chatSteps(what, copyAct) {
   const r = S.mode === "setup" ? S : S.A;
   return `<ol class="steps-list">
-    <li><div><b>Copy the prompt.</b> It holds ${what} and the instructions.<div style="margin-top:8px"><button class="btn secondary" data-act="${copyAct}">Copy prompt</button></div></div></li>
+    <li><div><b>Copy the prompt.</b> It holds ${what} and the instructions.<div style="margin-top:8px"><button class="btn secondary" data-act="${copyAct}">${r.copied ? "Copy again" : "Copy prompt"}</button></div></div></li>
     <li><div><b>Paste it into a new chat at claude.ai</b> and send it. Any plan works, including free.</div></li>
     <li><div><b>Copy Claude's whole reply and paste it here,</b> then press Read the reply below.
       <textarea class="textarea" id="replyInput" style="margin-top:8px;min-height:110px" placeholder="Paste Claude's reply"${errAttr("reply")}>${esc(r.reply)}</textarea>${fieldErr("reply")}</div></li>
@@ -310,7 +312,7 @@ const SETUP_FOOT = {
   import() {
     if (!S.file) return setupFoot(null, "");
     return setupFoot(null, S.route === "key" ? primary("Read my CV", "read-key", { disabled: !S.status?.has_key, busyLabel: "Reading" })
-                                            : primary("Read the reply", "read-reply", { busyLabel: "Reading" }));
+                                            : chatPrimary(S, "read-reply", "copy-prompt"));
   },
   review: () => setupFoot("import", nextStep("more", "Looks right, continue")),
   more: () => setupFoot("review", nextStep("template", "Continue")),
@@ -358,17 +360,17 @@ function sectionCard(sec) {
   const nAch = items.reduce((n, e) => n + e.achievements.filter(Boolean).length, 0);
   const flagsFor = (i) => (S.material.flags || []).map((f, fi) => ({ ...f, fi })).filter((f) => flagOwner(f) === `${sec}.${i}`);
   return `<section class="card" id="sec-${sec}">
-    <header><h2>${cfg.title}</h2>${items.length ? `<span class="badge">${sec === "experience" ? plural(items.length, "role") : `${items.length} added`}${nAch ? `, ${plural(nAch, cfg.ach)}` : ""}</span>` : ""}</header>
+    <header><h2>${cfg.title}</h2>${items.length ? `<span class="muted">${sec === "experience" ? plural(items.length, "role") : `${items.length} added`}${nAch ? `, ${plural(nAch, cfg.ach)}` : ""}</span>` : ""}</header>
     ${items.length ? "" : `<div class="empty-row"><p class="hint">${cfg.hint}</p><button class="btn secondary" data-act="add-entry" data-sec="${sec}">${cfg.add}</button></div>`}
     ${items.map((e, i) => {
       const flags = flagsFor(i);
       const flagged = (k) => flags.some((f) => (f.where || "").toLowerCase().includes(k));
       return `<div class="entry">
-        <div class="row wrap-sm">
+        <div class="entry-grid">
           <label class="field"><span>${cfg.what}</span><input class="input" data-path="${sec}.${i}.title" value="${esc(e.title)}"></label>
           <label class="field"><span>${cfg.org}</span><input class="input" data-path="${sec}.${i}.organisation" value="${esc(e.organisation)}"></label>
-          <label class="field date"><span>From</span><input class="input${flagged("start") ? " flagged" : ""}" data-path="${sec}.${i}.start" placeholder="Mar 2021" value="${esc(e.start)}"></label>
-          <label class="field date"><span>To</span><input class="input${flagged("end") ? " flagged" : ""}" data-path="${sec}.${i}.end" placeholder="${flagged("end") ? "" : "now"}" value="${esc(e.end)}"></label>
+          <label class="field"><span>From</span><input class="input${flagged("start") ? " flagged" : ""}" data-path="${sec}.${i}.start" placeholder="Mar 2021" value="${esc(e.start)}"></label>
+          <label class="field"><span>To</span><input class="input${flagged("end") ? " flagged" : ""}" data-path="${sec}.${i}.end" placeholder="${flagged("end") ? "" : "now"}" value="${esc(e.end)}"></label>
         </div>
         ${flags.map((f) => `<div class="note warn"><div><b>Check this:</b> ${esc(f.message)} <button class="btn quiet" data-act="dismiss-flag" data-i="${f.fi}">Done</button></div></div>`).join("")}
         <ul class="ach" aria-label="${cfg.ach}s">
@@ -386,7 +388,7 @@ function sectionCard(sec) {
 function listCard(key) {
   const cfg = LISTS[key]; const items = S.material[key] || [];
   return `<section class="card" id="list-${key}">
-    <header><h2>${cfg.title}</h2>${items.length ? `<span class="badge">${items.length}</span>` : ""}</header>
+    <header><h2>${cfg.title}</h2>${items.length ? `<span class="muted">${items.length}</span>` : ""}</header>
     <p class="hint">${cfg.hint} Press Enter to add each one.</p>
     <div class="chips">
       ${items.map((s, i) => `<span class="chip">${esc(s)}<button data-act="del-chip" data-key="${key}" data-i="${i}" aria-label="Remove ${esc(s)}">Remove</button></span>`).join("")}
@@ -481,23 +483,25 @@ function appFrame() {
   </div>`;
 }
 
+function appFoot() {
+  const A = S.A;
+  const back = (to, label) => `<button class="btn secondary" data-act="app-step" data-to="${to}">${label}</button>`;
+  if (A.step === "match") return foot(back("job", "Back to the job"), primary("Make CV and letter", "build", { busyLabel: "Making your CV" }));
+  if (A.step === "docs") return foot(back("match", "Change what\u2019s included"), primary("Open CV (PDF)", "open-file", { extra: `data-path="${esc(A.files?.cv || "")}"` }));
+  return foot("", A.route === "key" ? primary("Match to my material", "match", { disabled: !S.status?.has_key, busyLabel: "Matching" })
+                                    : chatPrimary(A, "read-match", "copy-match"));
+}
+
 const SCREENS = {
   new() {
     const A = S.A;
     const at = APP_STEPS.findIndex(([k]) => k === A.step);
-    const back = (to, label) => `<button class="btn secondary" data-act="app-step" data-to="${to}">${label}</button>`;
-    const footer = {
-      job: () => foot("", A.route === "key" ? primary("Match to my material", "match", { disabled: !S.status?.has_key, busyLabel: "Matching" })
-                                            : primary("Read the reply", "read-match", { busyLabel: "Reading" })),
-      match: () => foot(back("job", "Back to the job"), primary("Make CV and letter", "build", { busyLabel: "Making your CV" })),
-      docs: () => foot(back("match", "Change what\u2019s included"), primary("Open CV (PDF)", "open-file", { extra: `data-path="${esc(A.files?.cv || "")}"` })),
-    }[A.step];
     return `<header class="head app-head" data-tauri-drag-region>
         <div class="title" data-tauri-drag-region><h1 data-tauri-drag-region title="${esc([A.company, A.role].filter(Boolean).join(", "))}">${esc(A.company || "New application")}</h1>${A.role ? `<span data-tauri-drag-region>${esc(A.role)}</span>` : ""}</div>
         ${stepsBar(APP_STEPS, at, "app-step")}
       </header>
       <main class="body" id="main" tabindex="-1">${APP[A.step]()}</main>
-      ${footer()}`;
+      ${appFoot()}`;
   },
   history() {
     const q = (S.appFilter || "").trim().toLowerCase();
@@ -644,22 +648,23 @@ const APP = {
         <section class="card">
           <header><h2>Files</h2><span class="muted">In your CV Builder folder</span></header>
           <ul class="files">
-            <li><span>${esc(base(A.files?.cv))}</span></li>
+            <li><span>${esc(base(A.files?.cv))}</span><button class="btn quiet sm" data-act="open-file" data-path="${esc(A.files?.cv || "")}">Open</button></li>
             ${A.files?.letter ? `<li><span>${esc(base(A.files.letter))}</span><button class="btn quiet sm" data-act="open-file" data-path="${esc(A.files.letter)}">Open</button></li>` : ""}
           </ul>
           <div><button class="btn secondary" data-act="open-file" data-path="${esc(A.folder || "")}">Show in folder</button></div>
         </section>
         <section class="card">
           <header><h2>Layout</h2></header>
-          <p class="muted" style="margin:0 0 10px">Changes here make this CV and cover letter again.</p>
-          <label class="field"><span class="sr">Template</span>
+          <p class="hint">Changes here make this CV and cover letter again.</p>
+          <label class="pick-row"><span>Template</span>
             <select class="input" data-act-change="doc-tpl">${(S.status?.templates || []).map((t) => `<option value="${esc(t.id)}" ${t.id === (A.template || S.status.template) ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>
           ${sectionChecks()}
           ${onePageCheck()}
           ${leftOutNote()}
         </section>
         <section class="card">
-          <header><h2>ATS check</h2><span class="muted">How applicant tracking systems read your CV</span></header>
+          <header><h2>ATS check</h2></header>
+          <p class="hint">How applicant tracking systems read your CV.</p>
           <ul class="ats">${ats.checks.map((c) => `<li><span class="pill ${c.ok ? "ok" : "part"}">${c.ok ? "Pass" : "Check"}</span><div><b>${esc(c.label)}</b>${c.detail ? `<small>${esc(c.detail)}</small>` : ""}</div></li>`).join("")}</ul>
         </section>
         <section class="card">
@@ -774,7 +779,7 @@ async function loadFile(file) {
   if (file.size > 15 * 1024 * 1024) { S.error = "That file is over 15 MB. Export your CV as a smaller PDF and try again."; render(); return; }
   const data = await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = bad; r.readAsDataURL(file); });
   await run("Opening your CV", async () => {
-    S.file = { name: file.name, ...(await api("read_cv", { name: file.name, data })) }; S.prompt = null; S.reply = "";
+    S.file = { name: file.name, ...(await api("read_cv", { name: file.name, data })) }; S.prompt = null; S.copied = false; S.reply = "";
   });
 }
 
@@ -836,6 +841,7 @@ async function copyPrompt(get, holder) {
   try {
     if (!holder.prompt) holder.prompt = await get();
     await navigator.clipboard.writeText(holder.prompt);
+    holder.copied = true; render("#replyInput");
     toast("Prompt copied. Paste it into a new Claude chat.");
   } catch (e) { S.error = e.message || "Could not copy. Try again."; render(); }
 }
@@ -1032,6 +1038,7 @@ document.addEventListener("input", (ev) => {
   if (el.dataset.path) { setPath(S.material, el.dataset.path, el.value); if (S.mode === "app") { editedMaterial(); refreshHead(); } }
   if (el.dataset.app) {
     const k = el.dataset.app; S.A[k] = el.value; S.A.prompt = null;
+    if (S.A.copied) { S.A.copied = false; refreshFoot(); } // the copied prompt no longer matches
     if (k === "link") { const b = $("[data-act=fetch-job]"); if (b) b.disabled = !el.value.trim(); }
     if (k === "company" || k === "role") {
       const h = $(".app-head .title"); if (h) h.innerHTML = `<h1 data-tauri-drag-region>${esc(S.A.company || "New application")}</h1>${S.A.role ? `<span data-tauri-drag-region>${esc(S.A.role)}</span>` : ""}`;
@@ -1040,7 +1047,7 @@ document.addEventListener("input", (ev) => {
   }
   if (el.dataset.t) { S.A.t[el.dataset.t] = el.value; S.A.edited = true; }
   if (el.id === "keyInput") S.keyDraft = el.value;
-  if (el.id === "replyInput") (S.mode === "setup" ? S : S.A).reply = el.value;
+  if (el.id === "replyInput") { (S.mode === "setup" ? S : S.A).reply = el.value; refreshFoot(); }
 });
 document.addEventListener("change", (ev) => {
   const el = ev.target;
@@ -1144,11 +1151,6 @@ function windowFrame() {
     closing = true; S.dirty = false; win.close();
   });
   if (mac) return;
-  // Windows: a 32px title strip across the window holds the caption buttons, as in Windows 11
-  // Settings, so the page header below has its full width.
-  const strip = document.createElement("div");
-  strip.className = "titlebar"; strip.setAttribute("data-tauri-drag-region", "");
-  document.body.prepend(strip);
   const box = document.createElement("div");
   box.className = "winctl";
   box.innerHTML = `<button data-w="min" aria-label="Minimise">\uE921</button><button data-w="max" id="win-max" aria-label="Maximise">\uE922</button><button data-w="close" class="close" aria-label="Close">\uE8BB</button>`;
@@ -1235,7 +1237,7 @@ function settingsHtml() {
     <section class="set"><h3>Your files</h3><p class="path">${esc(st.data_folder || "")}</p>
       <div><button class="btn secondary sm" data-act="open-file" data-path="${esc(st.data_folder || "")}">Show folder</button></div></section>
     <section class="set"><h3>Template credits</h3><p class="credits">${list.map((t) => `${esc(t.name)}: ${esc(t.credit)}`).join(" ")}</p></section>
-    <div class="dialog-acts"><button class="btn primary" data-act="settings-close">Done</button></div>`;
+    <div class="dialog-acts"><button class="btn secondary" data-act="settings-close">Done</button></div>`;
 }
 function openSettings() {
   if (settingsDlg) return;
