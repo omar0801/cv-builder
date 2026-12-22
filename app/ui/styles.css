@@ -468,7 +468,7 @@ button { cursor: pointer; }
    page colour around the panel keeps everything else solid. */
 :root.os-mac {
   font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-feature-settings: normal; font-size: 13px;
-  --head-h: 52px; --foot-h: 56px;
+  --head-h: 52px; --foot-h: 64px;
   --sys-accent: #007AFF;
   --page: #F5F5F7; --surface: #FFFFFF; --sunken: #F2F2F4;
   --line: rgba(0, 0, 0, .1); --line-soft: rgba(0, 0, 0, .06); --line-strong: rgba(0, 0, 0, .22);
@@ -522,6 +522,11 @@ button { cursor: pointer; }
 .os-mac .head.scrolled { border-bottom-color: var(--line); }
 .os-mac .app-head .title h1, .os-mac .brand h1 { font-size: 15px; font-weight: 600; letter-spacing: 0; }
 .os-mac .foot { background: var(--page); }
+/* The main button sits in the window's corner, so their curves share a centre: the same gap to
+   the right and below, and the window's 26px radius less that 16px gap. */
+.os-mac .foot-in { max-width: none; padding: 15px 16px 16px 28px; }
+.os-mac .frame > .foot .foot-in { padding-left: 16px; }
+.os-mac .foot .btn.primary, .os-mac .foot .btn.secondary { height: 32px; border-radius: 10px; }
 /* Sidebar rows: 13px, about 28px tall, the selected one filled with the accent colour. */
 .os-mac .nav { font-size: 13px; padding: 5px 10px; border-radius: 8px; color: var(--ink); }
 .os-mac .nav.on { background: var(--accent); color: #fff; }
