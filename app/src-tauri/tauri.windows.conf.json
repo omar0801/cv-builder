@@ -10,9 +10,9 @@
         "minHeight": 640,
         "center": true,
         "dragDropEnabled": false,
-        "backgroundColor": "#F5F5F7",
         "decorations": false,
-        "shadow": true
+        "shadow": false,
+        "transparent": true
       }
     ]
   },

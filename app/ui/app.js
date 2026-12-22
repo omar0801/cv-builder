@@ -1161,6 +1161,8 @@ function windowFrame() {
   });
   const sync = async () => {
     const max = await win.isMaximized();
+    // Snapped windows are square too; the page can tell from the window being as tall as the screen.
+    document.documentElement.classList.toggle("square", max || outerHeight >= screen.availHeight);
     const b = box.querySelector("[data-w=max]");
     b.textContent = max ? "\uE923" : "\uE922"; b.setAttribute("aria-label", max ? "Restore" : "Maximise");
   };
