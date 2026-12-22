@@ -517,14 +517,19 @@ button { cursor: pointer; }
 .os-mac .card h2, .os-mac .prev > header h2 { font-size: 13px; }
 .os-mac .intro h2 { font-size: 20px; }
 .os-mac .stats b { font-size: 20px; }
-/* Header: 15px semibold title, and a separator only once the page scrolls under it. */
-.os-mac .head { background: var(--page); border-bottom-color: transparent; transition: border-color .2s; }
-.os-mac .head.scrolled { border-bottom-color: var(--line); }
+/* Header and footer have no lines, which would stop dead at the floating sidebar: the page
+   fades out under them instead, under the header only once it is scrolled. */
+.os-mac .head { background: var(--page); border-bottom: 0; position: relative; z-index: 1; }
+.os-mac .foot { background: var(--page); border-top: 0; position: relative; z-index: 1; }
+.os-mac .head::after, .os-mac .foot::before { content: ""; position: absolute; left: 0; right: 12px; height: 20px; pointer-events: none; }
+.os-mac .head::after { top: 100%; background: linear-gradient(var(--page), transparent); opacity: 0; transition: opacity .2s; }
+.os-mac .head.scrolled::after { opacity: 1; }
+.os-mac .foot::before { bottom: 100%; background: linear-gradient(transparent, var(--page)); }
+/* Header title: 15px semibold. */
 .os-mac .app-head .title h1, .os-mac .brand h1 { font-size: 15px; font-weight: 600; letter-spacing: 0; }
-.os-mac .foot { background: var(--page); }
 /* The main button sits in the window's corner, so their curves share a centre: the same gap to
    the right and below, and the window's 26px radius less that 16px gap. */
-.os-mac .foot-in { max-width: none; padding: 15px 16px 16px 28px; }
+.os-mac .foot-in { max-width: none; padding: 16px 16px 16px 28px; }
 .os-mac .frame > .foot .foot-in { padding-left: 16px; }
 .os-mac .foot .btn.primary, .os-mac .foot .btn.secondary { height: 32px; border-radius: 10px; }
 /* Sidebar rows: 13px, about 28px tall, the selected one filled with the accent colour. */
