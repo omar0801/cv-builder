@@ -1213,6 +1213,7 @@ function windowFrame() {
     ev.preventDefault();
     if (asking) return;
     asking = true;
+    win.unminimize().then(() => win.setFocus()).catch(() => {}); // closed from the taskbar while minimised: the question must be seen
     try { if (!(await mayClose())) return; } finally { asking = false; }
     closing = true; S.dirty = false; await api("unsaved", { on: false }).catch(() => {}); win.close();
   });

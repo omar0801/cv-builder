@@ -6,7 +6,7 @@
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering::Relaxed};
 
-use windows_sys::core::w;
+use windows_sys::core::{w, BOOL};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_SYSTEMBACKDROP_TYPE,
@@ -14,17 +14,52 @@ use windows_sys::Win32::Graphics::Dwm::{
 };
 use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, GetStockObject, BLACK_BRUSH};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Controls::MARGINS;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 static GLASS: AtomicIsize = AtomicIsize::new(0);
+static MAIN: AtomicIsize = AtomicIsize::new(0);
 static ON: AtomicBool = AtomicBool::new(false);
 /// The sidebar inside the main window, in physical pixels: left, top, width, and its gap below.
 static PANEL: [AtomicI32; 4] = [const { AtomicI32::new(0) }; 4];
 
 unsafe fn set_attribute(hwnd: HWND, attribute: i32, value: u32) -> bool {
     DwmSetWindowAttribute(hwnd, attribute as u32, (&value as *const u32).cast(), 4) == 0
+}
+
+/// Another program asking the app to close (an installer, Task Manager) picks one of its windows,
+/// and with the app minimised that can be the hidden one Tauri's toolkit runs on. Closing that
+/// leaves an app that no longer answers and cannot be closed. Send such requests to `main`,
+/// which asks about unsaved work first.
+pub fn guard_closing(main: *mut c_void) {
+    MAIN.store(main as isize, Relaxed);
+    // SAFETY: called on the main window's own thread, whose windows these are.
+    unsafe {
+        EnumThreadWindows(GetCurrentThreadId(), Some(guard), 0);
+    }
+}
+
+unsafe extern "system" fn guard(hwnd: HWND, _: LPARAM) -> BOOL {
+    let mut name = [0u16; 64];
+    let n = GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32).max(0) as usize;
+    if String::from_utf16_lossy(&name[..n]) == "Tao Thread Event Target" {
+        SetWindowSubclass(hwnd, Some(helper_proc), 2, 0);
+    }
+    1 // go on to the next window
+}
+
+unsafe extern "system" fn helper_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
+    if msg == WM_CLOSE {
+        return close_main();
+    }
+    DefSubclassProc(hwnd, msg, wp, lp)
+}
+
+unsafe fn close_main() -> LRESULT {
+    PostMessageW(MAIN.load(Relaxed) as HWND, WM_CLOSE, 0, 0);
+    0
 }
 
 /// Make the glass window behind `main`. False when this Windows has no such glass.
@@ -113,6 +148,7 @@ unsafe extern "system" fn glass_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
         WM_NCACTIVATE => DefWindowProcW(hwnd, msg, 1, lp),
         WM_NCHITTEST => HTTRANSPARENT as LRESULT,
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+        WM_CLOSE => close_main(),
         _ => DefWindowProcW(hwnd, msg, wp, lp),
     }
 }
