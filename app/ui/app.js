@@ -1162,6 +1162,7 @@ function windowFrame() {
   win.onCloseRequested(async (ev) => {
     if (closing || (!S.dirty && !matchUnsaved())) return;
     ev.preventDefault();
+    if ($(".dialog-back [data-r]")) return; // already asking
     if (S.dirty) {
       const choice = await ask({ title: "Save your changes first?", text: "You have edits in My material that are not saved yet.",
         buttons: [["cancel", "Cancel", "quiet"], ["discard", "Close without saving", "secondary"], ["save", "Save and close", "primary"]] });
