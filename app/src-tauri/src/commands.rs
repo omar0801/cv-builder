@@ -32,7 +32,7 @@ pub async fn handle(cmd: &str, args: Value) -> Result<Value> {
 
 fn handle_sync(cmd: &str, args: &Value) -> Result<Value> {
     match cmd {
-        "status" => Ok(json!({"has_material": material::load().is_some(), "has_key": !ai::get_api_key().is_empty(),
+        "status" => Ok(json!({"version": env!("CARGO_PKG_VERSION"), "has_material": material::load().is_some(), "has_key": !ai::get_api_key().is_empty(),
                               "model": settings::ai_model(), "models": settings::models_json(),
                               "template": compose::template(&settings::template()).id, "templates": compose::templates_json(),
                               "data_folder": paths::data_root().to_string_lossy()})),
@@ -73,6 +73,8 @@ fn handle_sync(cmd: &str, args: &Value) -> Result<Value> {
         "list_applications" => Ok(Value::Array(jobs::list_applications())),
         "load_application" => load_application(args),
         "open_path" => open_path(args),
+        "delete_application" => delete_application(args),
+        "rename_application" => rename_application(args),
         other => user(format!("Unknown command: {other}")),
     }
 }
@@ -242,6 +244,66 @@ fn load_application(args: &Value) -> Result<Value> {
     Ok(rec)
 }
 
+/// An application folder named by the window, checked to be one of jobs/<company>/<role>/.
+fn application_folder(args: &Value) -> Result<PathBuf> {
+    let Ok(folder) = Path::new(arg(args, "folder")).canonicalize() else { return user("That application is no longer there.") };
+    let root = paths::jobs_root().canonicalize().unwrap_or_else(|_| paths::jobs_root());
+    let depth_ok = folder.parent().and_then(Path::parent).is_some_and(|p| p == root);
+    if !depth_ok || !folder.join(jobs::APPLICATION_FILE).is_file() {
+        return user("Only applications in your CV Builder folder can be changed.");
+    }
+    Ok(folder)
+}
+
+/// Delete an application's folder, and its company folder when that is left empty.
+fn delete_application(args: &Value) -> Result<Value> {
+    let folder = application_folder(args)?;
+    remove_application(&folder)?;
+    if let Some(company) = folder.parent() {
+        // Finder and Explorer leave these behind; on their own they are not worth a folder.
+        for junk in [".DS_Store", "desktop.ini", "Thumbs.db"] {
+            let _ = std::fs::remove_file(company.join(junk));
+        }
+        let _ = std::fs::remove_dir(company); // fails, and stays, while other roles are in it
+    }
+    Ok(json!({}))
+}
+
+/// Remove an application's folder whole or not at all. It is renamed first: Windows refuses that
+/// while one of its files is open, before anything is gone.
+fn remove_application(folder: &Path) -> Result<()> {
+    let name = folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let aside = jobs::ensure_unique_folder(&folder.with_file_name(format!("{name}.deleting")));
+    if std::fs::rename(folder, &aside).is_err() {
+        return user("Could not delete the application. Close its CV and cover letter if they are open, and try again.");
+    }
+    if let Err(e) = std::fs::remove_dir_all(&aside) {
+        let _ = std::fs::rename(&aside, folder);
+        return Err(io_err("Could not delete the application")(e));
+    }
+    Ok(())
+}
+
+/// Change the company and role an application is listed under. Its folder and files keep their names.
+fn rename_application(args: &Value) -> Result<Value> {
+    let folder = application_folder(args)?;
+    let (company, role) = (arg(args, "company").trim(), arg(args, "role").trim());
+    if company.is_empty() {
+        return user("Add the company name.");
+    }
+    let path = folder.join(jobs::APPLICATION_FILE);
+    let mut rec: Value = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).filter(Value::is_object)
+        .map_or_else(|| user("This application could not be opened."), Ok)?;
+    rec["company"] = json!(company);
+    rec["role"] = json!(role);
+    // Written beside it and swapped in, so a full disk cannot empty the record.
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(&rec).unwrap())
+        .and_then(|()| std::fs::rename(&tmp, &path))
+        .map_err(io_err("Could not save the application"))?;
+    Ok(json!({"company": company, "role": role}))
+}
+
 fn open_path(args: &Value) -> Result<Value> {
     let p = Path::new(arg(args, "path"));
     let Ok(p) = p.canonicalize() else { return user("That file is no longer there.") };
@@ -257,6 +319,27 @@ fn open_path(args: &Value) -> Result<Value> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn deletes_an_application_whole_or_not_at_all() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("nurse");
+        std::fs::create_dir(&folder).unwrap();
+        for f in ["application.json", "cv.pdf"] {
+            std::fs::write(folder.join(f), "x").unwrap();
+        }
+        #[cfg(windows)]
+        {
+            // As a PDF reader holds a file: others may read it, not delete it.
+            use std::os::windows::fs::OpenOptionsExt;
+            let open = std::fs::OpenOptions::new().read(true).share_mode(1).open(folder.join("cv.pdf")).unwrap();
+            assert!(remove_application(&folder).unwrap_err().0.contains("Close its CV"));
+            assert!(folder.join("application.json").is_file() && folder.join("cv.pdf").is_file());
+            drop(open);
+        }
+        remove_application(&folder).unwrap();
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+    }
+
     #[tokio::test]
     async fn unknown_and_errors_are_plain() {
         assert_eq!(handle("nope", json!({})).await.unwrap_err().0, "Unknown command: nope");
@@ -265,5 +348,11 @@ mod tests {
             "That does not look like a Claude API key. It starts with sk-ant-."
         );
         assert_eq!(handle("save_template", json!({"template": "fancy"})).await.unwrap_err().0, "That template is not available.");
+        // Deleting or renaming refuses anything outside jobs/<company>/<role>/.
+        let outside = std::env::temp_dir().to_string_lossy().into_owned();
+        for cmd in ["delete_application", "rename_application"] {
+            let err = handle(cmd, json!({"folder": outside, "company": "x"})).await.unwrap_err().0;
+            assert_eq!(err, "Only applications in your CV Builder folder can be changed.");
+        }
     }
 }

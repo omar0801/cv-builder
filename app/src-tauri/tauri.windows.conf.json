@@ -10,10 +10,31 @@
         "minHeight": 640,
         "center": true,
         "dragDropEnabled": false,
-        "backgroundColor": "#F6F8FA",
         "decorations": false,
-        "shadow": true
+        "shadow": false,
+        "transparent": true
       }
     ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "resources": {
+      "../../vendor/tectonic/tectonic.exe": "tectonic/tectonic.exe",
+      "../../vendor/pdfium/bin/pdfium.dll": "pdfium/pdfium.dll",
+      "../../vendor/pdfium/licenses/": "pdfium/licenses/"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "installer/hooks.nsh"
+      }
+    }
   }
 }

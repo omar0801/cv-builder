@@ -12,12 +12,14 @@ The app is written in Rust ([Tauri](https://tauri.app)) with an HTML interface. 
 
 Download the latest release from the **Releases** page:
 
-* **Windows:** `CVBuilder-Setup-<version>.exe`. It installs for your user account without an admin prompt, and installs over earlier versions.
+* **Windows:** `CVBuilder-Setup-<version>.exe`. It installs for your user account without an admin prompt, and removes an earlier version for you.
 * **Mac:** the `.dmg` for your Mac (`arm64` for Apple chips such as M1 to M4, `x86_64` for Intel). Open it and drag CV Builder to Applications.
+
+From 2.1 on, the app updates itself: when a new version is out, a note in the sidebar offers **Restart to update**.
 
 The first CV you make downloads about 40 MB of LaTeX files once (internet needed); later builds work offline.
 
-The apps are not code-signed yet: Windows may show "Windows protected your PC" (click **More info**, then **Run anyway**); on a Mac, right-click the app and choose **Open** the first time.
+The apps are not code-signed yet, so each system asks once. Windows may show "Windows protected your PC": click **More info**, then **Run anyway**. A Mac says the app could not be checked: close that message, open **System Settings > Privacy & Security**, scroll down and click **Open Anyway** (on macOS 14 and older, right-click the app and choose **Open**).
 
 Your material, applications and settings live in **Documents/CVBuilder**. Updating or uninstalling the app never touches that folder.
 
@@ -56,7 +58,7 @@ The code is in `app/`: the back end in `app/src-tauri/src` (Rust), the interface
 
 ## Releasing
 
-`.github/workflows/release.yml` builds and tests the Windows installer (Inno Setup, `installer/windows/CVBuilder.iss`) and both Mac disk images on GitHub's machines, and runs the self-test on each packaged app. Pull requests build everything without publishing.
+`.github/workflows/release.yml` builds and tests the Windows installer (Tauri's NSIS installer; `app/src-tauri/installer/hooks.nsh` removes a 1.0 or 2.0 install) and both Mac disk images on GitHub's machines. It installs the Windows build and runs the self-test on each app. Pull requests build everything without publishing.
 
 To release, set `version` in `app/src-tauri/tauri.conf.json` and `Cargo.toml`, add the notes as `.github/release-notes/v<version>.md`, merge, then tag:
 
@@ -65,4 +67,6 @@ git tag v2.0.0
 git push origin v2.0.0
 ```
 
-The workflow creates a draft release with the installers and the notes, to check and publish on the Releases page.
+The workflow creates a draft release with the installers, the notes and `latest.json`, to check and publish on the Releases page. Publishing it is what makes installed apps offer the update: they read `latest.json` from the newest published release.
+
+**Update signing key.** Updates are signed with a private key kept in the repository secret `TAURI_SIGNING_PRIVATE_KEY`; its public half is `plugins.updater.pubkey` in `tauri.conf.json`. Installed apps accept only updates signed with that key, so keep a backup of the private key: without it, installed copies cannot be updated.

@@ -4,6 +4,10 @@
 # The tag must match "version" in app/src-tauri/tauri.conf.json, and the release text comes
 # from .github/release-notes/<tag>.md. The release is made as a draft, to check and publish.
 # Pull requests, and "Run workflow" on the Actions tab, build and test without publishing.
+#
+# Updates: installed apps read latest.json from the newest published release, and install an
+# update only if its signature matches the public key in tauri.conf.json. The builds sign
+# with the private key in the TAURI_SIGNING_PRIVATE_KEY secret.
 name: Release
 
 on:
@@ -43,43 +47,34 @@ jobs:
         env:
           CVB_ROOT: ${{ github.workspace }}
         run: cargo test
-      - name: Build the app
+      - name: Build the app and installer
         working-directory: app/src-tauri
-        run: npx --yes @tauri-apps/cli@2 build --no-bundle
-      - name: Stage the app with its engines
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+      - name: Name the installer
         run: |
-          mkdir -p dist/CVBuilder/tectonic dist/CVBuilder/pdfium
-          cp app/src-tauri/target/release/cv-builder.exe dist/CVBuilder/CVBuilder.exe
-          cp vendor/tectonic/tectonic.exe dist/CVBuilder/tectonic/
-          cp vendor/pdfium/bin/pdfium.dll dist/CVBuilder/pdfium/
-          cp -r vendor/pdfium/licenses dist/CVBuilder/pdfium/
-      - name: Self-test the staged app (finds its engines, typesets and reads a CV)
+          mkdir -p dist
+          setup="$(ls app/src-tauri/target/release/bundle/nsis/*-setup.exe)"
+          cp "$setup" "dist/CVBuilder-Setup-$CVB_VERSION.exe"
+          cp "$setup.sig" "dist/CVBuilder-Setup-$CVB_VERSION.exe.sig"
+          ls -l dist
+      - name: Install it quietly, then self-test the installed app (finds its engines, typesets and reads a CV)
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath dist\CVBuilder\CVBuilder.exe -ArgumentList "--self-test" -Wait -PassThru
+          $setup = Get-Item dist\CVBuilder-Setup-*.exe
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList "/S", "/D=C:\cvb-test" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Write-Error "installer exit code $($p.ExitCode)"; exit 1 }
+          Get-ChildItem -Recurse C:\cvb-test -Include *.exe, *.dll | ForEach-Object { $_.FullName }
+          $exe = Get-ChildItem C:\cvb-test -Filter *.exe | Where-Object { $_.Name -notmatch "uninstall" } | Select-Object -First 1
+          $t = Start-Process -FilePath $exe.FullName -ArgumentList "--self-test" -Wait -PassThru
           Get-Content self-test.txt
-          if ($p.ExitCode -ne 0) { exit 1 }
-      - name: Download the WebView2 installer (checked to be signed by Microsoft)
-        shell: pwsh
-        run: |
-          Invoke-WebRequest "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile dist\MicrosoftEdgeWebview2Setup.exe
-          $sig = Get-AuthenticodeSignature dist\MicrosoftEdgeWebview2Setup.exe
-          if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "O=Microsoft Corporation") { Write-Error "Unexpected signature: $($sig.Status) $($sig.SignerCertificate.Subject)"; exit 1 }
-      - name: Build the installer
-        shell: pwsh
-        run: |
-          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and
-              -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
-            choco install innosetup -y --no-progress
-          }
-          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
-          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          & $iscc /Q "/DMyAppVersion=$env:CVB_VERSION" installer\windows\CVBuilder.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($t.ExitCode -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: dist/CVBuilder-Setup-*.exe
+          path: dist/*
           if-no-files-found: error
 
   macos:
@@ -94,6 +89,10 @@ jobs:
             arch: x86_64
             target: macos-x86_64
     runs-on: ${{ matrix.runner }}
+    env:
+      # macOS 26 gives its window corners and buttons only to apps built with its own SDK, and
+      # these runners default to an older Xcode.
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -118,7 +117,25 @@ jobs:
         run: cargo test
       - name: Build the app and disk image
         working-directory: app/src-tauri
-        run: npx --yes @tauri-apps/cli@2 build --bundles app,dmg
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        # Making the disk image sometimes fails on GitHub's Macs because the temporary disk is still
+        # in use ("Resource busy"). Only that failure is tried again, up to 3 times in all.
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/bundle.log"
+          for try in 1 2 3; do
+            if npx --yes @tauri-apps/cli@2 build --bundles app,dmg 2>&1 | tee "$log"; then exit 0; fi
+            grep -q "Resource busy" "$log" || exit 1
+            echo "::warning::The disk image step found its disk busy (try $try of 3)"
+            sleep 15
+            for v in "/Volumes/CV Builder"* /Volumes/dmg.*; do
+              if [ -d "$v" ]; then hdiutil detach "$v" -force || true; fi
+            done
+            rm -rf target/release/bundle/dmg
+          done
+          exit 1
       - name: Check the app is built for ${{ matrix.arch }}
         run: |
           app="app/src-tauri/target/release/bundle/macos/CV Builder.app"
@@ -130,23 +147,31 @@ jobs:
             archs="$(lipo -archs "$f")"; echo "$f: $archs"
             [[ " $archs " == *" ${{ matrix.arch }} "* ]] || { echo "wrong architecture"; exit 1; }
           done
+      - name: Check the app is built with the macOS 26 SDK
+        run: |
+          sdk="$(xcrun vtool -show-build "$CVB_EXE" | awk '$1 == "sdk" {print $2}')"; echo "SDK $sdk"
+          [[ "${sdk%%.*}" -ge 26 ]] || { echo "built with an older SDK"; exit 1; }
       - name: Check everything in the app is signed (macOS 26 will not load unsigned code)
         run: |
           app="app/src-tauri/target/release/bundle/macos/CV Builder.app"
           codesign --verify --strict --verbose=2 "$app/Contents/Resources/tectonic/tectonic" "$app/Contents/Resources/pdfium/libpdfium.dylib"
           codesign --verify --deep --strict --verbose=2 "$app"
+          # macOS 26 loads ad hoc signed libraries into a hardened app only with this entitlement
+          codesign -d --entitlements - --xml "$app" | grep -q disable-library-validation || { echo "missing the library validation entitlement"; exit 1; }
       - name: Self-test the bundled app (finds its engines, typesets and reads a CV)
         run: |
           "$CVB_EXE" --self-test
-      - name: Name the disk image
+      - name: Name the disk image and the update
         run: |
           mkdir -p dist
           cp app/src-tauri/target/release/bundle/dmg/*.dmg "dist/CVBuilder-$CVB_VERSION-${{ matrix.arch }}.dmg"
+          cp "app/src-tauri/target/release/bundle/macos/CV Builder.app.tar.gz" "dist/CVBuilder-$CVB_VERSION-${{ matrix.arch }}.app.tar.gz"
+          cp "app/src-tauri/target/release/bundle/macos/CV Builder.app.tar.gz.sig" "dist/CVBuilder-$CVB_VERSION-${{ matrix.arch }}.app.tar.gz.sig"
           ls -l dist
       - uses: actions/upload-artifact@v7
         with:
           name: macos-${{ matrix.arch }}
-          path: dist/*.dmg
+          path: dist/*
           if-no-files-found: error
 
   release:
@@ -159,6 +184,19 @@ jobs:
         with:
           path: out
           merge-multiple: true
+      - name: Write latest.json (what installed apps read to find this update)
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          url="https://github.com/${{ github.repository }}/releases/download/$GITHUB_REF_NAME"
+          entry() { jq -n --arg sig "$(cat "out/$1.sig")" --arg url "$url/$1" '{signature: $sig, url: $url}'; }
+          jq -n --arg v "$v" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg notes "https://github.com/${{ github.repository }}/releases/tag/$GITHUB_REF_NAME" \
+            --argjson win "$(entry "CVBuilder-Setup-$v.exe")" \
+            --argjson arm "$(entry "CVBuilder-$v-arm64.app.tar.gz")" \
+            --argjson intel "$(entry "CVBuilder-$v-x86_64.app.tar.gz")" \
+            '{version: $v, notes: $notes, pub_date: $date, platforms: {"windows-x86_64": $win, "darwin-aarch64": $arm, "darwin-x86_64": $intel}}' > out/latest.json
+          cat out/latest.json
+          rm out/*.sig
       - uses: softprops/action-gh-release@v3
         with:
           draft: true

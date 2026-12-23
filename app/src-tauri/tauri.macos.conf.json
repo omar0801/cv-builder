@@ -10,12 +10,15 @@
         "minHeight": 640,
         "center": true,
         "dragDropEnabled": false,
-        "backgroundColor": "#F6F8FA",
+        "backgroundColor": "#F5F5F7",
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": {
-          "x": 20,
-          "y": 30
+        "transparent": true,
+        "windowEffects": {
+          "effects": [
+            "sidebar"
+          ],
+          "state": "followsWindowActiveState"
         }
       }
     ]
@@ -33,7 +36,8 @@
     },
     "macOS": {
       "signingIdentity": "-",
-      "minimumSystemVersion": "11.0"
+      "minimumSystemVersion": "11.0",
+      "entitlements": "Entitlements.plist"
     }
   }
 }
