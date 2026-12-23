@@ -32,7 +32,7 @@ pub async fn handle(cmd: &str, args: Value) -> Result<Value> {
 
 fn handle_sync(cmd: &str, args: &Value) -> Result<Value> {
     match cmd {
-        "status" => Ok(json!({"has_material": material::load().is_some(), "has_key": !ai::get_api_key().is_empty(),
+        "status" => Ok(json!({"version": env!("CARGO_PKG_VERSION"), "has_material": material::load().is_some(), "has_key": !ai::get_api_key().is_empty(),
                               "model": settings::ai_model(), "models": settings::models_json(),
                               "template": compose::template(&settings::template()).id, "templates": compose::templates_json(),
                               "data_folder": paths::data_root().to_string_lossy()})),

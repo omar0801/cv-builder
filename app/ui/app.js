@@ -461,7 +461,18 @@ async function checkForUpdate() {
   try {
     const u = await api("update_check");
     if (u) { S.update = u; render(focusedSelector()); }
-  } catch (e) { console.warn(e); } // offline, or GitHub not answering: try again next start
+    return u;
+  } catch (e) { console.warn(e); return undefined; } // offline, or GitHub not answering: try again next start
+}
+
+// Settings' own check: says what it found, also when that is nothing.
+function updateLine() {
+  const u = S.update;
+  if (u) return `<p role="status">Version ${esc(u.version)} is ready.</p>
+    <div><button class="btn secondary sm" data-act="update-install"${u.installing ? " disabled" : ""}>${u.installing ? "Updating\u2026" : "Restart to update"}</button></div>`;
+  const said = { checking: "Checking\u2026", latest: "You have the latest version.", failed: "Could not check. Look at your internet connection and try again." }[S.updateSaid] || "";
+  return `<p role="status">Version ${esc(S.status?.version || "")}. ${said}</p>
+    <div><button class="btn secondary sm" data-act="update-check"${S.updateSaid === "checking" ? " disabled" : ""}>Check for updates</button></div>`;
 }
 
 // ---- app mode ---------------------------------------------------------------
@@ -981,12 +992,24 @@ const ACTIONS = {
   },
   tab: (el) => { S.A.tab = el.dataset.to; render(); },
   "tpl-tab": (el) => { S.tplTab = el.dataset.to; render(`[data-act=tpl-tab][data-to=${el.dataset.to}]`); },
+  "update-check": async () => {
+    if (S.updateSaid === "checking") return;
+    S.updateSaid = "checking"; refreshSettings();
+    const u = await checkForUpdate();
+    S.updateSaid = u === undefined ? "failed" : "latest";
+    refreshSettings(u ? "[data-act=update-install]" : "[data-act=update-check]");
+  },
   "update-install": async () => {
     if (S.busy || !S.update || S.update.installing) return;
     if (S.dirty) { toast("Save My material first, then restart to update."); return; }
-    S.update.installing = true; render("[data-act=update-install]");
+    if (matchUnsaved()) { settingsDlg?.close(); if (!(await leaveMatch())) return; }
+    S.update.installing = true; render("[data-act=update-install]"); refreshSettings();
     try { await api("update_install"); } // the app restarts on success
-    catch (e) { S.update.installing = false; render(); toast(e.message); }
+    catch (e) {
+      console.warn(e);
+      S.update = null; S.updateSaid = ""; render(); refreshSettings("[data-act=update-check]"); // the app must fetch it again
+      toast("The update could not be installed. Nothing has changed. Check for updates in Settings to try again.");
+    }
   },
   "open-file": (el) => { if (el.dataset.path) api("open_path", { path: el.dataset.path }).catch((e) => toast(e.message)); },
   zoom: (el) => {
@@ -1254,7 +1277,7 @@ function renameApp(folder) {
   m.back.querySelector("#rnC").select();
 }
 
-// Settings: appearance, the Claude key, where the files are, and template credits.
+// Settings: appearance, the Claude key, where the files are, updates, and template credits.
 let settingsDlg = null;
 function settingsHtml() {
   const st = S.status || {};
@@ -1270,12 +1293,14 @@ function settingsHtml() {
     <section class="set"><h3>Claude API key</h3>${key}</section>
     <section class="set"><h3>Your files</h3><p class="path">${esc(st.data_folder || "")}</p>
       <div><button class="btn secondary sm" data-act="open-file" data-path="${esc(st.data_folder || "")}">Show folder</button></div></section>
+    <section class="set"><h3>Updates</h3>${updateLine()}</section>
     <section class="set"><h3>Template credits</h3><p class="credits">${list.map((t) => `${esc(t.name)}: ${esc(t.credit)}`).join(" ")}</p></section>
     <div class="dialog-acts"><button class="btn secondary" data-act="settings-close">Done</button></div>`;
 }
 function openSettings() {
   if (settingsDlg) return;
   S.fieldError = null;
+  if (S.updateSaid !== "checking") S.updateSaid = "";
   settingsDlg = modal(settingsHtml(), { onClose: () => { settingsDlg = null; S.fieldError = null; } });
   settingsDlg.back.querySelector(".dialog").classList.add("wide");
   settingsDlg.back.querySelector("[aria-pressed=true]")?.focus();

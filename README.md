@@ -19,7 +19,7 @@ From 2.1 on, the app updates itself: when a new version is out, a note in the si
 
 The first CV you make downloads about 40 MB of LaTeX files once (internet needed); later builds work offline.
 
-The apps are not code-signed yet: Windows may show "Windows protected your PC" (click **More info**, then **Run anyway**); on a Mac, right-click the app and choose **Open** the first time.
+The apps are not code-signed yet, so each system asks once. Windows may show "Windows protected your PC": click **More info**, then **Run anyway**. A Mac says the app could not be checked: close that message, open **System Settings > Privacy & Security**, scroll down and click **Open Anyway** (on macOS 14 and older, right-click the app and choose **Open**).
 
 Your material, applications and settings live in **Documents/CVBuilder**. Updating or uninstalling the app never touches that folder.
 
