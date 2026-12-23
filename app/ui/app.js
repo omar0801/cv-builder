@@ -90,8 +90,9 @@ function render(focusSel) {
 
 // Achievement boxes grow to show the whole sentence; the header shows a line once the page scrolls.
 const fitHeight = (t) => { t.style.height = "auto"; t.style.height = `${t.scrollHeight}px`; };
+const fitAll = () => document.querySelectorAll("textarea.ach-in").forEach(fitHeight);
 function afterRender() {
-  document.querySelectorAll("textarea.ach-in").forEach(fitHeight);
+  fitAll();
   const main = $("#main"), head = $(".head");
   // The header lines up with the page, which is narrower by the scroll bar.
   if (main) document.documentElement.style.setProperty("--sb", `${main.offsetWidth - main.clientWidth}px`);
@@ -457,10 +458,19 @@ function updateNote() {
   </div>`;
 }
 
+// Redraw only the sidebar's note: an update can turn up while the user is typing elsewhere.
+function refreshUpdate() {
+  const side = $(".side-foot"); if (!side) return;
+  const had = side.contains(document.activeElement) && document.activeElement.dataset.act === "update-install";
+  side.querySelector(".update")?.remove(); side.insertAdjacentHTML("afterbegin", updateNote());
+  if (had) side.querySelector("[data-act=update-install]")?.focus();
+  syncGlass();
+}
+
 async function checkForUpdate() {
   try {
     const u = await api("update_check");
-    if (u) { S.update = u; render(focusedSelector()); }
+    if (u) { S.update = u; refreshUpdate(); }
     return u;
   } catch (e) { console.warn(e); return undefined; } // offline, or GitHub not answering: try again next start
 }
@@ -470,7 +480,8 @@ function updateLine() {
   const u = S.update;
   if (u) return `<p role="status">Version ${esc(u.version)} is ready.</p>
     <div><button class="btn secondary sm" data-act="update-install"${u.installing ? " disabled" : ""}>${u.installing ? "Updating\u2026" : "Restart to update"}</button></div>`;
-  const said = { checking: "Checking\u2026", latest: "You have the latest version.", failed: "Could not check. Look at your internet connection and try again." }[S.updateSaid] || "";
+  const said = { checking: "Checking\u2026", latest: "You have the latest version.", failed: "Could not check. Look at your internet connection and try again.",
+    refused: "The update could not be installed, and nothing has changed. Check again to retry." }[S.updateSaid] || "";
   return `<p role="status">Version ${esc(S.status?.version || "")}. ${said}</p>
     <div><button class="btn secondary sm" data-act="update-check"${S.updateSaid === "checking" ? " disabled" : ""}>Check for updates</button></div>`;
 }
@@ -533,7 +544,7 @@ const SCREENS = {
     return `<header class="head app-head" data-tauri-drag-region><div class="title" data-tauri-drag-region><h1 data-tauri-drag-region>Applications</h1></div></header>
       <main class="body" id="main" tabindex="-1"><div class="wrap single wide"><div class="col">
         ${errorNote()}
-        ${S.apps.length > 8 ? `<input class="input search" type="search" data-filter placeholder="Search by company or role" aria-label="Search applications" value="${esc(S.appFilter || "")}">` : ""}
+        ${S.apps.length > 8 || S.appFilter ? `<input class="input search" type="search" data-filter placeholder="Search by company or role" aria-label="Search applications" value="${esc(S.appFilter || "")}">` : ""}
         ${S.apps.length ? `<section class="card flush"><table class="table">
           <thead><tr><th>Company</th><th>Role</th><th>Made</th><th><span class="sr">Actions</span></th></tr></thead>
           <tbody>${shown.map(row).join("")}</tbody>
@@ -851,7 +862,8 @@ function syncGlass() {
   const at = JSON.stringify(args);
   if (at !== glassAt) { glassAt = at; api("glass", args).catch(() => {}); }
 }
-addEventListener("resize", syncGlass);
+addEventListener("resize", () => { syncGlass(); fitAll(); });
+document.fonts?.ready.then(() => fitAll());
 // Tell the app when there is unsaved work, so quitting on a Mac asks first too.
 let toldUnsaved = false;
 function syncUnsaved() {
@@ -941,9 +953,16 @@ const ACTIONS = {
     S.material = out.material; S.dirty = false; toast("Material saved");
   }),
   // app
-  screen: (el) => {
+  screen: async (el) => {
+    // A saved application has its own place in the sidebar, so New application starts another;
+    // one not made yet stays as it is.
+    if (el.dataset.to === "new" && S.A?.folder) {
+      if (S.busy) { toast("Wait for this to finish first."); return; }
+      if (!(await leaveMatch())) return;
+      S.A = newApp();
+    }
     S.screen = el.dataset.to; S.error = null;
-    if (S.screen === "new" && (!S.A || S.A.step === "docs")) S.A = newApp();
+    if (!S.A) S.A = newApp();
     render(); $("#main").scrollTop = 0;
   },
   "app-step": (el) => appStep(el.dataset.to),
@@ -960,7 +979,7 @@ const ACTIONS = {
     if (!jobReady()) return;
     return run("Claude is matching the ad to your material", async (alive) => {
       const t = await api("tailor_with_key", appArgs()); if (!alive()) return;
-      S.A.t = t; S.A.stale = false; S.A.edited = false; appStep("match");
+      S.A.t = t; S.A.stale = false; S.A.edited = true; appStep("match");
     }, { cancel: true });
   },
   "copy-match": () => { if (jobReady()) copyPrompt(async () => (await api("tailor_prompt", appArgs())).prompt, S.A); },
@@ -969,7 +988,7 @@ const ACTIONS = {
     const reply = $("#replyInput").value.trim();
     if (!reply) { fieldProblem("reply", "Paste Claude's reply into the box first.", "#replyInput"); return; }
     S.A.reply = reply;
-    return run("Reading Claude's reply", async () => { S.A.t = await api("parse_tailor_reply", { reply }); S.A.stale = false; S.A.edited = false; appStep("match"); }, { field: "reply" });
+    return run("Reading Claude's reply", async () => { S.A.t = await api("parse_tailor_reply", { reply }); S.A.stale = false; S.A.edited = true; appStep("match"); }, { field: "reply" });
   },
   "toggle-skill": (el) => {
     const s = el.dataset.skill; const list = S.A.t.skills; const i = list.indexOf(s);
@@ -1003,12 +1022,19 @@ const ACTIONS = {
     if (S.busy || !S.update || S.update.installing) return;
     if (S.dirty) { toast("Save My material first, then restart to update."); return; }
     if (matchUnsaved()) { settingsDlg?.close(); if (!(await leaveMatch())) return; }
-    S.update.installing = true; render("[data-act=update-install]"); refreshSettings();
-    try { await api("update_install"); } // the app restarts on success
-    catch (e) {
+    const u = S.update, show = () => { refreshUpdate(); refreshSettings("[data-act=update-install]"); };
+    u.installing = true; show();
+    try {
+      if (!u.ready) { await api("update_download"); u.ready = true; }
+      if (S.dirty || matchUnsaved() || S.busy) { // work begun while it downloaded
+        u.installing = false; show();
+        toast(`Version ${u.version} is downloaded. Finish or save your work, then restart to update.`); return;
+      }
+      await api("update_install"); // the app restarts on success
+    } catch (e) {
       console.warn(e);
-      S.update = null; S.updateSaid = ""; render(); refreshSettings("[data-act=update-check]"); // the app must fetch it again
-      toast("The update could not be installed. Nothing has changed. Check for updates in Settings to try again.");
+      S.update = null; S.updateSaid = "refused"; refreshUpdate(); // the app must fetch it again
+      if (settingsDlg) refreshSettings("[data-act=update-check]"); else toast("The update could not be installed. Nothing has changed. Check for updates in Settings to try again.");
     }
   },
   "open-file": (el) => { if (el.dataset.path) api("open_path", { path: el.dataset.path }).catch((e) => toast(e.message)); },
@@ -1033,7 +1059,7 @@ const ACTIONS = {
     });
   },
   "open-app": async (el) => {
-    if (S.screen === "new" && S.A?.folder === el.dataset.folder) return;
+    if (S.A?.folder === el.dataset.folder && (S.screen === "new" || matchUnsaved())) { S.screen = "new"; render(); return; } // back to it, edits and all
     if (!(await leaveMatch())) return;
     return openApp(el.dataset.folder);
   },
@@ -1181,27 +1207,32 @@ function windowFrame() {
   const win = window.__TAURI__.window.getCurrentWindow();
   // Every way of closing (our button, Alt+F4, the Mac red light, the taskbar) asks first
   // when My material has unsaved changes, or a match is not made into a CV yet.
-  let closing = false;
+  let closing = false, asking = false;
   win.onCloseRequested(async (ev) => {
     if (closing || (!S.dirty && !matchUnsaved())) return;
     ev.preventDefault();
-    if ($(".dialog-back [data-r]")) return; // already asking
+    if (asking) return;
+    asking = true;
+    try { if (!(await mayClose())) return; } finally { asking = false; }
+    closing = true; S.dirty = false; await api("unsaved", { on: false }).catch(() => {}); win.close();
+  });
+  async function mayClose() {
     if (S.dirty) {
       const choice = await ask({ title: "Save your changes first?", text: "You have edits in My material that are not saved yet.",
         buttons: [["cancel", "Cancel", "quiet"], ["discard", "Close without saving", "secondary"], ["save", "Save and close", "primary"]] });
-      if (choice === "cancel") return;
+      if (choice === "cancel") return false;
       if (choice === "save") {
-        try { const out = await api("save_material", { material: S.material }); S.material = out.material; S.dirty = false; }
-        catch (e) { toast(`Could not save: ${e.message}`); return; }
+        try { const out = await api("save_material", { material: S.material }); S.material = out.material; S.dirty = false; render(); }
+        catch (e) { toast(`Could not save: ${e.message}`); return false; }
       }
     }
     if (matchUnsaved()) {
       const choice = await ask({ title: "Close without making the CV?", text: `Your picks and edits for ${S.A.company || "this job"} are not in a CV yet, so they would be lost.`,
         buttons: [["cancel", "Cancel", "quiet"], ["close", "Close anyway", "secondary"]] });
-      if (choice !== "close") return;
+      if (choice !== "close") return false;
     }
-    closing = true; S.dirty = false; await api("unsaved", { on: false }).catch(() => {}); win.close();
-  });
+    return true;
+  }
   if (mac) return;
   const box = document.createElement("div");
   box.className = "winctl";
@@ -1228,12 +1259,13 @@ function windowFrame() {
 // A dialog over the window: Escape closes it and Tab stays inside it.
 function modal(inner, { onClose, role = "dialog" } = {}) {
   const back = document.createElement("div");
-  back.className = "dialog-back";
+  back.className = "dialog-back"; back.setAttribute("data-tauri-drag-region", ""); // it covers the header, which moves the window
   back.innerHTML = `<div class="dialog" role="${role}" aria-modal="true" aria-labelledby="dlgT">${inner}</div>`;
   const prev = document.activeElement;
   let open = true;
   const close = () => { if (!open) return; open = false; back.remove(); document.removeEventListener("keydown", key, true); prev?.focus?.(); onClose?.(); };
   const key = (e) => {
+    if ([...document.querySelectorAll(".dialog-back")].at(-1) !== back) return; // a question on top of this one
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
     if (e.key === "Tab") {
       const f = [...back.querySelectorAll("button:not([disabled]), input, select, textarea, summary")];
@@ -1286,7 +1318,7 @@ function settingsHtml() {
     ? `<p>Saved in your system keychain. Matching with it uses credit from your Claude Console account.</p>
        <div><button class="btn secondary sm" data-act="remove-key">Remove key</button></div>`
     : `<p>No key saved, so CV Builder uses the free Claude chat route.</p>
-       <div class="row"><input class="input" type="password" id="keyInput" placeholder="sk-ant-..." autocomplete="off" aria-label="Claude API key"${errAttr("key")}>
+       <div class="row"><input class="input" type="password" id="keyInput" placeholder="sk-ant-..." autocomplete="off" value="${esc(S.keyDraft)}" aria-label="Claude API key"${errAttr("key")}>
          <button class="btn secondary" data-act="save-key">Save key</button></div>${fieldErr("key")}${keyHelp()}`;
   return `<h2 id="dlgT">Settings</h2>
     <section class="set"><h3>Appearance</h3>${themeSwitch()}<p>Auto follows your ${IS_MAC ? "Mac" : "Windows"} setting.</p></section>

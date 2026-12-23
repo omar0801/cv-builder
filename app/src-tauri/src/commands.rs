@@ -258,7 +258,7 @@ fn application_folder(args: &Value) -> Result<PathBuf> {
 /// Delete an application's folder, and its company folder when that is left empty.
 fn delete_application(args: &Value) -> Result<Value> {
     let folder = application_folder(args)?;
-    std::fs::remove_dir_all(&folder).map_err(io_err("Could not delete the application"))?;
+    remove_application(&folder)?;
     if let Some(company) = folder.parent() {
         // Finder and Explorer leave these behind; on their own they are not worth a folder.
         for junk in [".DS_Store", "desktop.ini", "Thumbs.db"] {
@@ -267,6 +267,21 @@ fn delete_application(args: &Value) -> Result<Value> {
         let _ = std::fs::remove_dir(company); // fails, and stays, while other roles are in it
     }
     Ok(json!({}))
+}
+
+/// Remove an application's folder whole or not at all. It is renamed first: Windows refuses that
+/// while one of its files is open, before anything is gone.
+fn remove_application(folder: &Path) -> Result<()> {
+    let name = folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let aside = jobs::ensure_unique_folder(&folder.with_file_name(format!("{name}.deleting")));
+    if std::fs::rename(folder, &aside).is_err() {
+        return user("Could not delete the application. Close its CV and cover letter if they are open, and try again.");
+    }
+    if let Err(e) = std::fs::remove_dir_all(&aside) {
+        let _ = std::fs::rename(&aside, folder);
+        return Err(io_err("Could not delete the application")(e));
+    }
+    Ok(())
 }
 
 /// Change the company and role an application is listed under. Its folder and files keep their names.
@@ -281,7 +296,11 @@ fn rename_application(args: &Value) -> Result<Value> {
         .map_or_else(|| user("This application could not be opened."), Ok)?;
     rec["company"] = json!(company);
     rec["role"] = json!(role);
-    std::fs::write(&path, serde_json::to_string_pretty(&rec).unwrap()).map_err(io_err("Could not save the application"))?;
+    // Written beside it and swapped in, so a full disk cannot empty the record.
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(&rec).unwrap())
+        .and_then(|()| std::fs::rename(&tmp, &path))
+        .map_err(io_err("Could not save the application"))?;
     Ok(json!({"company": company, "role": role}))
 }
 
@@ -299,6 +318,27 @@ fn open_path(args: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deletes_an_application_whole_or_not_at_all() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("nurse");
+        std::fs::create_dir(&folder).unwrap();
+        for f in ["application.json", "cv.pdf"] {
+            std::fs::write(folder.join(f), "x").unwrap();
+        }
+        #[cfg(windows)]
+        {
+            // As a PDF reader holds a file: others may read it, not delete it.
+            use std::os::windows::fs::OpenOptionsExt;
+            let open = std::fs::OpenOptions::new().read(true).share_mode(1).open(folder.join("cv.pdf")).unwrap();
+            assert!(remove_application(&folder).unwrap_err().0.contains("Close its CV"));
+            assert!(folder.join("application.json").is_file() && folder.join("cv.pdf").is_file());
+            drop(open);
+        }
+        remove_application(&folder).unwrap();
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+    }
 
     #[tokio::test]
     async fn unknown_and_errors_are_plain() {

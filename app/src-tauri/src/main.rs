@@ -7,6 +7,7 @@ mod backdrop;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
@@ -40,7 +41,8 @@ async fn call(app: AppHandle, cmd: String, args: Value) -> Value {
             Ok(json!(backdrop::exists()))
         }
         "update_check" => update_check(&app).await,
-        "update_install" => update_install(&app).await,
+        "update_download" => update_download(&app).await,
+        "update_install" => update_install(&app),
         _ => cv_builder::commands::handle(&cmd, args).await.map_err(|e| e.0),
     };
     match out {
@@ -49,9 +51,10 @@ async fn call(app: AppHandle, cmd: String, args: Value) -> Value {
     }
 }
 
-/// An update found by update_check, waiting for the user to choose to install it.
+/// An update found by update_check, waiting for the user to choose to install it, and its file
+/// once downloaded.
 #[derive(Default)]
-struct PendingUpdate(Mutex<Option<Update>>);
+struct PendingUpdate(Mutex<Option<(Update, Option<Vec<u8>>)>>);
 
 /// Ask GitHub for a newer release (the endpoint and public key are in tauri.conf.json).
 /// Answers {version} or null. Development builds never update.
@@ -60,20 +63,39 @@ async fn update_check(app: &AppHandle) -> Result<Value, String> {
         return Ok(Value::Null);
     }
     let updater = app.updater().map_err(|e| e.to_string())?;
-    let update = updater.check().await.map_err(|e| format!("Could not check for updates: {e}"))?;
+    let update = tokio::time::timeout(Duration::from_secs(20), updater.check())
+        .await
+        .map_err(|_| "GitHub did not answer.".to_string())?
+        .map_err(|e| format!("Could not check for updates: {e}"))?;
     let info = update.as_ref().map(|u| json!({"version": u.version}));
-    *app.state::<PendingUpdate>().0.lock().unwrap() = update;
+    *app.state::<PendingUpdate>().0.lock().unwrap() = update.map(|u| (u, None));
     Ok(info.unwrap_or(Value::Null))
 }
 
-/// Download the waiting update, check its signature, install it and restart. On Windows the
-/// installer takes over and reopens the app itself.
-async fn update_install(app: &AppHandle) -> Result<Value, String> {
-    let update = app.state::<PendingUpdate>().0.lock().unwrap().take().ok_or("No update is waiting.")?;
-    update
-        .download_and_install(|_, _| {}, || {})
-        .await
-        .map_err(|e| format!("The update could not be installed: {e}"))?;
+/// Download the waiting update. Separate from installing it, so the page can look once more for
+/// unsaved work in between. Gives up when nothing has arrived for 30 seconds.
+async fn update_download(app: &AppHandle) -> Result<Value, String> {
+    let update = app.state::<PendingUpdate>().0.lock().unwrap().as_ref().map(|(u, _)| u.clone()).ok_or("No update is waiting.")?;
+    let heard = Mutex::new(Instant::now());
+    let silence = async {
+        while heard.lock().unwrap().elapsed() < Duration::from_secs(30) {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    };
+    let bytes = tokio::select! {
+        got = update.download(|_, _| *heard.lock().unwrap() = Instant::now(), || {}) => got.map_err(|e| format!("The update could not be downloaded: {e}"))?,
+        () = silence => return Err("The download stopped.".into()),
+    };
+    *app.state::<PendingUpdate>().0.lock().unwrap() = Some((update, Some(bytes)));
+    Ok(Value::Null)
+}
+
+/// Check the downloaded update's signature, install it and restart. On Windows the installer
+/// takes over and reopens the app itself.
+fn update_install(app: &AppHandle) -> Result<Value, String> {
+    let waiting = app.state::<PendingUpdate>().0.lock().unwrap().take();
+    let Some((update, Some(bytes))) = waiting else { return Err("No update is waiting.".into()) };
+    update.install(bytes).map_err(|e| format!("The update could not be installed: {e}"))?;
     app.restart();
 }
 
