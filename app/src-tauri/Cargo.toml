@@ -38,7 +38,7 @@ unicode-normalization = "0.1"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 quick-xml = "0.37"
 pdfium-render = { version = "0.9", default-features = false, features = ["pdfium_latest", "thread_safe", "image_latest"] }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "charset"] }
 html-escape = "0.2"
 keyring = { version = "3", features = ["windows-native", "apple-native"] }
@@ -57,7 +57,8 @@ strip = true
 # Windows 11 Snap Layouts on our own maximise button (the window has no system title bar).
 [target.'cfg(windows)'.dependencies]
 tauri-plugin-snap-layout = "=1.0.9"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging"] }
+# The glass behind the sidebar (src/backdrop.rs). Already part of Tauri on Windows.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_Controls", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 # The Mac window's toolbar (src/main.rs, mod mac). Already part of Tauri on a Mac.
 [target.'cfg(target_os = "macos")'.dependencies]

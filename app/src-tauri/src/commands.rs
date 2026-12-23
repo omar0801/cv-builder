@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde_json::{json, Value};
 
-use crate::{ai, compose, cvread, glass, io_err, jobs, latex, material, paths, pdf, settings, tailor, user, Result, UserError};
+use crate::{ai, compose, cvread, io_err, jobs, latex, material, paths, pdf, settings, tailor, user, Result, UserError};
 
 fn arg<'a>(args: &'a Value, k: &str) -> &'a str {
     args.get(k).and_then(Value::as_str).unwrap_or("")
@@ -73,7 +73,6 @@ fn handle_sync(cmd: &str, args: &Value) -> Result<Value> {
         "list_applications" => Ok(Value::Array(jobs::list_applications())),
         "load_application" => load_application(args),
         "open_path" => open_path(args),
-        "wallpaper" => Ok(glass::wallpaper(arg(args, "known"))),
         "delete_application" => delete_application(args),
         "rename_application" => rename_application(args),
         other => user(format!("Unknown command: {other}")),

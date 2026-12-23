@@ -401,6 +401,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
    Filling the screen, or snapped to its full height, it is square, as Windows does it. */
 :root.os-win, .os-win body { background: transparent; }
 .os-win #root { background: var(--page); border-radius: 26px; overflow: hidden; }
+.os-win.vibrant #root { background: transparent; }
 .os-win body::after { content: ""; position: fixed; inset: 0; z-index: 40; pointer-events: none; border-radius: 26px; box-shadow: inset 0 0 0 1px var(--line-strong); }
 .os-win .dialog-back { border-radius: 26px; }
 .os-win.square #root, .os-win.square .dialog-back { border-radius: 0; }
@@ -484,16 +485,16 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .update p { margin: 0; font-size: 13px; color: var(--ink-2); }
 .update b { color: var(--ink); }
 
-/* ---- the Windows glass ---- the blurred wallpaper under a tint (placed by glass() in app.js) */
-.glass { --wall: var(--wall-light); --side-tint: rgba(244, 244, 248, .5); }
-.glass[data-theme="dark"] { --wall: var(--wall-dark); --side-tint: rgba(30, 30, 34, .5); }
-.glass .side { background: linear-gradient(var(--side-tint), var(--side-tint)), var(--wall) var(--wall-at) / var(--wall-size) no-repeat var(--side); }
-
-/* ---- the Mac's glass ----
-   The window is transparent and the sidebar shows the system's sidebar material; a wide ring in
-   the page colour around the panel keeps everything else solid. */
+/* ---- the sidebar's glass ----
+   The window is transparent and the sidebar shows the system's glass behind it: a Mac's own
+   sidebar material, or on Windows the glass window of src/backdrop.rs. A wide ring in the page
+   colour around the panel keeps everything else solid. */
 :root.vibrant { --side: rgba(255, 255, 255, .34); }
 :root.vibrant[data-theme="dark"] { --side: rgba(30, 30, 30, .45); }
+/* Windows' glass lets more through than a Mac's: a stronger tint keeps small text at 4.5:1. */
+:root.os-win.vibrant { --side: rgba(255, 255, 255, .62); }
+:root.os-win.vibrant[data-theme="dark"] { --side: rgba(30, 30, 30, .7); }
+.os-win.vibrant[data-theme="dark"] .side { --ink-3: #C2C2C7; }
 :root.vibrant, .vibrant body { background: transparent; }
 .vibrant .frame, .vibrant .main-col { background: var(--page); }
 .vibrant .side { box-shadow: inset 0 0 0 1px var(--side-edge), 0 0 0 48px var(--page); }

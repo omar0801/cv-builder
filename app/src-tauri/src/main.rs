@@ -2,6 +2,9 @@
 // (src/lib.rs and its modules) and answers {ok, data} or {ok: false, error}.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod backdrop;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -21,6 +24,20 @@ async fn call(app: AppHandle, cmd: String, args: Value) -> Value {
         "unsaved" => {
             UNSAVED.store(args["on"] == true, Ordering::Relaxed);
             Ok(Value::Null)
+        }
+        #[cfg(windows)]
+        "glass" => {
+            let n = |k: &str| args[k].as_f64().unwrap_or(0.0).round() as i32;
+            let (panel, dark) = ([n("x"), n("y"), n("w"), n("below")], args["dark"] == true);
+            if let Some(window) = app.get_webview_window("main") {
+                let w = window.clone();
+                let _ = window.run_on_main_thread(move || {
+                    if let Ok(hwnd) = w.hwnd() {
+                        backdrop::update(hwnd.0, panel, dark);
+                    }
+                });
+            }
+            Ok(json!(backdrop::exists()))
         }
         "update_check" => update_check(&app).await,
         "update_install" => update_install(&app).await,
@@ -162,6 +179,10 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![call])
         .setup(|_app| {
+            #[cfg(windows)]
+            if let Some(hwnd) = _app.get_webview_window("main").and_then(|w| w.hwnd().ok()) {
+                backdrop::create(hwnd.0);
+            }
             #[cfg(target_os = "macos")]
             mac::ask_before_quitting(_app.handle());
             #[cfg(target_os = "macos")]

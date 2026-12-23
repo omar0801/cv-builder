@@ -95,7 +95,7 @@ function afterRender() {
   const main = $("#main"), head = $(".head");
   // The header lines up with the page, which is narrower by the scroll bar.
   if (main) document.documentElement.style.setProperty("--sb", `${main.offsetWidth - main.clientWidth}px`);
-  syncUnsaved();
+  syncUnsaved(); syncGlass();
   if (main && head) { const f = () => head.classList.toggle("scrolled", main.scrollTop > 0); main.onscroll = f; f(); }
 }
 
@@ -831,6 +831,16 @@ function jobReady() {
 
 // A match whose picks and edits are not in a CV yet: leaving it loses work, and a paid call.
 const matchUnsaved = () => !!(S.A?.t && (!S.A.files || S.A.edited));
+// Windows: tell the glass window behind the sidebar where the sidebar is (src/backdrop.rs).
+let glassOn = false, glassAt = "";
+function syncGlass() {
+  if (!glassOn) return;
+  const r = $(".side")?.getBoundingClientRect(), f = devicePixelRatio;
+  const args = { x: (r?.left || 0) * f, y: (r?.top || 0) * f, w: (r?.width || 0) * f, below: (r?.top || 0) * f, /* the same gap as above; heights can lag here while the window resizes */ dark: document.documentElement.dataset.theme === "dark" };
+  const at = JSON.stringify(args);
+  if (at !== glassAt) { glassAt = at; api("glass", args).catch(() => {}); }
+}
+addEventListener("resize", syncGlass);
 // Tell the app when there is unsaved work, so quitting on a Mac asks first too.
 let toldUnsaved = false;
 function syncUnsaved() {
@@ -1185,37 +1195,9 @@ function windowFrame() {
     b.textContent = max ? "\uE923" : "\uE922"; b.setAttribute("aria-label", max ? "Restore" : "Maximise");
   };
   win.onResized(sync); sync();
-  glass(win).catch(console.warn);
-}
-
-// Windows: the sidebar shows the wallpaper behind the window, blurred (src/glass.rs), and it
-// stays in place as the window moves. Without a wallpaper the sidebar is plain grey.
-async function glass(win) {
-  const root = document.documentElement, set = (k, v) => root.style.setProperty(k, v);
-  let wall = null, screenAt = null;
-  const place = (pos) => {
-    if (!wall || !screenAt) return;
-    const { position, size, scaleFactor: f } = screenAt;
-    const fill = Math.max(size.width / wall.width, size.height / wall.height); // as Windows' Fill does
-    const w = wall.width * fill, h = wall.height * fill;
-    set("--wall-size", `${w / f}px ${h / f}px`);
-    set("--wall-at", `${(position.x + (size.width - w) / 2 - pos.x) / f - 8}px ${(position.y + (size.height - h) / 2 - pos.y) / f - 8}px`);
-  };
-  const measure = async () => { screenAt = await window.__TAURI__.window.currentMonitor(); place(await win.outerPosition()); };
-  const load = async () => {
-    const got = await api("wallpaper", { known: wall?.key || "" });
-    if (!got) { wall = null; root.classList.remove("glass"); return; }
-    if (got.dark) {
-      wall = got;
-      set("--wall-dark", `url(data:image/png;base64,${got.dark})`); set("--wall-light", `url(data:image/png;base64,${got.light})`);
-    }
-    await measure(); root.classList.add("glass");
-  };
-  let late;
-  await win.onMoved(({ payload }) => { place(payload); clearTimeout(late); late = setTimeout(() => measure().catch(() => {}), 150); }); // it may be on another screen now
-  await win.onResized(() => measure().catch(() => {}));
-  await win.onFocusChanged(({ payload }) => { if (payload) load().catch(() => {}); }); // the wallpaper may have changed
-  await load();
+  // The sidebar is see-through only where Windows has the glass to put behind it (11, 22H2 on).
+  api("glass", {}).then((there) => { if (there) { glassOn = true; document.documentElement.classList.add("vibrant"); syncGlass(); } }).catch(() => {});
+  new MutationObserver(syncGlass).observe(document.documentElement, { attributeFilter: ["data-theme"] });
 }
 
 // ---- dialogs ------------------------------------------------------------------

@@ -8,7 +8,6 @@ pub mod commands;
 pub mod compose;
 pub mod cvread;
 pub mod demo;
-pub mod glass;
 pub mod jobs;
 pub mod latex;
 pub mod material;
