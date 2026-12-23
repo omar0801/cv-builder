@@ -203,6 +203,7 @@ fn main() {
         .setup(|_app| {
             #[cfg(windows)]
             if let Some(hwnd) = _app.get_webview_window("main").and_then(|w| w.hwnd().ok()) {
+                backdrop::guard_closing(hwnd.0);
                 backdrop::create(hwnd.0);
             }
             #[cfg(target_os = "macos")]

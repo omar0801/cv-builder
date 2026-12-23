@@ -1,6 +1,6 @@
 [package]
 name = "cv-builder"
-version = "2.1.0"
+version = "2.1.1"
 description = "CV Builder: tailored CVs and cover letters"
 edition = "2021"
 default-run = "cv-builder"
@@ -58,7 +58,7 @@ strip = true
 [target.'cfg(windows)'.dependencies]
 tauri-plugin-snap-layout = "=1.0.9"
 # The glass behind the sidebar (src/backdrop.rs). Already part of Tauri on Windows.
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_Controls", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 # The Mac window's toolbar (src/main.rs, mod mac). Already part of Tauri on a Mac.
 [target.'cfg(target_os = "macos")'.dependencies]
