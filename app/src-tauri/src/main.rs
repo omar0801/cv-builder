@@ -2,17 +2,26 @@
 // (src/lib.rs and its modules) and answers {ok, data} or {ok: false, error}.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-/// The one command the page calls. Updates are handled here, as they need the window's app;
-/// everything else goes to the back end.
+/// Whether the page holds work that is not saved yet, as it last said. Quitting a Mac app asks
+/// the app, not its window, so the answer has to be here.
+static UNSAVED: AtomicBool = AtomicBool::new(false);
+
+/// The one command the page calls. Updates and unsaved work are handled here, as they belong to
+/// the window's app; everything else goes to the back end.
 #[tauri::command]
 async fn call(app: AppHandle, cmd: String, args: Value) -> Value {
     let out = match cmd.as_str() {
+        "unsaved" => {
+            UNSAVED.store(args["on"] == true, Ordering::Relaxed);
+            Ok(Value::Null)
+        }
         "update_check" => update_check(&app).await,
         "update_install" => update_install(&app).await,
         _ => cv_builder::commands::handle(&cmd, args).await.map_err(|e| e.0),
@@ -58,12 +67,51 @@ mod mac {
     use std::ptr::NonNull;
 
     use block2::RcBlock;
-    use objc2::{rc::Retained, MainThreadMarker};
+    use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
+    use objc2::{class, msg_send, rc::Retained, sel, MainThreadMarker};
     use objc2_app_kit::{
         NSTitlebarSeparatorStyle, NSToolbar, NSWindow, NSWindowDidExitFullScreenNotification, NSWindowToolbarStyle,
         NSWindowWillEnterFullScreenNotification,
     };
     use objc2_foundation::{NSNotification, NSNotificationCenter};
+    use tauri::Manager;
+
+    static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+
+    /// Cmd+Q, Quit in the menu or the Dock, and logging out end the app without closing its
+    /// window, so its question about unsaved work never came up. With unsaved work, quitting
+    /// now closes the window instead, which asks.
+    extern "C-unwind" fn should_terminate(_: &AnyObject, _: Sel, _: &AnyObject) -> usize {
+        const CANCEL: usize = 0;
+        const NOW: usize = 1;
+        if !super::UNSAVED.load(std::sync::atomic::Ordering::Relaxed) {
+            return NOW;
+        }
+        let Some(window) = APP.get().and_then(|app| app.get_webview_window("main")) else { return NOW };
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        if window.close().is_ok() { CANCEL } else { NOW }
+    }
+
+    pub fn ask_before_quitting(app: &tauri::AppHandle) {
+        let _ = APP.set(app.clone());
+        // SAFETY: on the main thread, with the live application and its delegate. The method has
+        // the signature AppKit documents for applicationShouldTerminate:, which Tauri's delegate
+        // does not have itself. Setting the delegate again makes AppKit notice the new method.
+        unsafe {
+            let ns_app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            let delegate: *mut AnyObject = msg_send![ns_app, delegate];
+            let Some(object) = delegate.as_ref() else { return };
+            let imp: extern "C-unwind" fn(&AnyObject, Sel, &AnyObject) -> usize = should_terminate;
+            objc2::ffi::class_addMethod(
+                (object.class() as *const AnyClass).cast_mut(),
+                sel!(applicationShouldTerminate:),
+                std::mem::transmute::<extern "C-unwind" fn(&AnyObject, Sel, &AnyObject) -> usize, Imp>(imp),
+                c"Q@:@".as_ptr(),
+            );
+            let _: () = msg_send![ns_app, setDelegate: delegate];
+        }
+    }
 
     pub fn add_toolbar(window: &tauri::WebviewWindow) {
         let (Some(mtm), Ok(ptr)) = (MainThreadMarker::new(), window.ns_window()) else { return };
@@ -114,6 +162,8 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![call])
         .setup(|_app| {
+            #[cfg(target_os = "macos")]
+            mac::ask_before_quitting(_app.handle());
             #[cfg(target_os = "macos")]
             if let Some(window) = _app.get_webview_window("main") {
                 mac::add_toolbar(&window);

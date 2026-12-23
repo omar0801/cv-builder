@@ -93,6 +93,9 @@ const fitHeight = (t) => { t.style.height = "auto"; t.style.height = `${t.scroll
 function afterRender() {
   document.querySelectorAll("textarea.ach-in").forEach(fitHeight);
   const main = $("#main"), head = $(".head");
+  // The header lines up with the page, which is narrower by the scroll bar.
+  if (main) document.documentElement.style.setProperty("--sb", `${main.offsetWidth - main.clientWidth}px`);
+  syncUnsaved();
   if (main && head) { const f = () => head.classList.toggle("scrolled", main.scrollTop > 0); main.onscroll = f; f(); }
 }
 
@@ -208,7 +211,7 @@ const SETUP = {
         <h2>Drop your current CV here</h2>
         <p>PDF or Word (.docx). Any layout works.</p>
         <span class="btn secondary" style="margin-top:6px">Choose file</span>
-        <input type="file" id="fileInput" accept=".pdf,.docx" class="sr">
+        <input type="file" id="fileInput" accept=".pdf,.docx" aria-label="Choose your current CV, PDF or Word">
       </label>`;
     let action = "";
     if (S.file && S.route === "key" && !st.has_key) action = `<p class="muted" style="margin:0">Save a key first, or use the free route.</p>`;
@@ -407,16 +410,20 @@ function originalPanel() {
 
 function materialCounts(m = S.material) {
   const ach = ["experience", "education", "projects", "volunteering"].reduce((n, s) => n + m[s].reduce((k, e) => k + e.achievements.filter(Boolean).length, 0), 0);
-  return { roles: m.experience.filter((e) => e.title).length, ach, skills: m.skills.length, other: m.projects.length + m.volunteering.length };
+  return { roles: m.experience.filter((e) => e.title).length, ach, skills: m.skills.length, projects: m.projects.length, volunteering: m.volunteering.length };
 }
 
-const countsLine = (c) => `${plural(c.roles, "role")}, ${plural(c.ach, "achievement")}, ${plural(c.skills, "skill")} and ${c.other} projects and volunteering roles`;
+function countsLine(c) {
+  const parts = [plural(c.roles, "role"), plural(c.ach, "achievement"), plural(c.skills, "skill"),
+    c.projects ? plural(c.projects, "project") : "", c.volunteering ? plural(c.volunteering, "volunteering role") : ""].filter(Boolean);
+  return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+}
 const DEPTH_HINT = "A one-page CV holds about 12 to 16 achievements. Having 25 or more to choose from lets Claude match each job closely.";
 
 function summaryPanel() {
   return `<aside class="aside"><section class="card">
     <header><h2>Your material so far</h2></header>
-    <p class="lead">${countsLine(materialCounts())}.</p>
+    <p class="lead"><span data-counts>${countsLine(materialCounts())}</span>.</p>
     <p class="muted" style="margin:0">${DEPTH_HINT}</p>
   </section></aside>`;
 }
@@ -434,7 +441,7 @@ function materialIndex() {
   return `<aside class="aside"><nav class="card index" aria-label="Sections of My material">
     <header><h2>Sections</h2></header>
     <ul>${rows.map(([id, label, n, f]) => `<li><a href="#${id}" data-act="jump" data-to="${id}"><span>${label}</span>${f ? `<span class="flag-dot"><span class="sr">, ${plural(f, "thing")} to check</span></span>` : ""}${n == null ? "" : `<span class="cnt">${n}</span>`}</a></li>`).join("")}</ul>
-    <p class="muted" style="margin:0">${countsLine(materialCounts())}. ${DEPTH_HINT}</p>
+    <p class="muted" style="margin:0"><span data-counts>${countsLine(materialCounts())}</span>. ${DEPTH_HINT}</p>
   </nav></aside>`;
 }
 
@@ -689,9 +696,9 @@ const OPTIONAL = [["projects", "Projects"], ["volunteering", "Volunteering"], ["
 function sectionChecks() {
   const have = OPTIONAL.filter(([k]) => (S.material?.[k] || []).length);
   if (!have.length) return "";
-  return `<fieldset class="sections"><legend>Sections to include</legend>
+  return `<div class="sections" role="group" aria-labelledby="sections-h"><b id="sections-h">Sections to include</b>
     ${have.map(([k, label]) => `<label class="check"><input type="checkbox" data-act-change="section" value="${k}" ${(S.A.hide || []).includes(k) ? "" : "checked"}><span>${label}</span></label>`).join("")}
-    <p class="muted">Experience, education and skills are always included: applicant tracking systems look for them. Your choice here is also used for your next application.</p></fieldset>`;
+    <p class="muted">Experience, education and skills are always included: applicant tracking systems look for them. Your choice here is also used for your next application.</p></div>`;
 }
 
 // What fitting on one page left out. Items are {kind, text}; applications made before kinds
@@ -761,14 +768,14 @@ function focusedSelector() {
 // One job at a time: a double click must not ask Claude twice. `fn` gets `alive()`, false once
 // the user has pressed Cancel, so a late answer is dropped instead of changing the screen.
 let runSeq = 0;
-async function run(label, fn, { cancel = false } = {}) {
+async function run(label, fn, { cancel = false, field = null } = {}) {
   if (S.busy) return;
   const focus = focusedSelector();
   const tok = ++runSeq; const alive = () => tok === runSeq;
   S.busy = label; S.canCancel = cancel; S.busyStart = Date.now(); S.error = null; S.fieldError = null; render(focus); say(label);
-  try { await fn(alive); } catch (e) { if (alive()) { S.error = e.message; say(e.message); } }
+  try { await fn(alive); } catch (e) { if (alive()) { if (field) S.fieldError = { k: field, msg: e.message }; else S.error = e.message; say(e.message); } }
   if (!alive()) return;
-  S.busy = null; S.canCancel = false; render(focusedSelector() || focus); // where the user is now, if they moved on
+  S.busy = null; S.canCancel = false; render(S.fieldError ? FIELD_OF[S.fieldError.k] : focusedSelector() || focus); // where the user is now, if they moved on
   // A layout change made while the CV was being made: make it again with the latest settings.
   if (S.pendingBuild) { S.pendingBuild = false; ACTIONS.build(); }
 }
@@ -824,6 +831,13 @@ function jobReady() {
 
 // A match whose picks and edits are not in a CV yet: leaving it loses work, and a paid call.
 const matchUnsaved = () => !!(S.A?.t && (!S.A.files || S.A.edited));
+// Tell the app when there is unsaved work, so quitting on a Mac asks first too.
+let toldUnsaved = false;
+function syncUnsaved() {
+  const on = S.dirty || matchUnsaved();
+  if (on === toldUnsaved || !window.__TAURI__) return;
+  toldUnsaved = on; api("unsaved", { on }).catch(() => {});
+}
 async function leaveMatch() {
   if (!matchUnsaved()) return true;
   const r = await ask({ title: "Leave without making the CV?",
@@ -872,7 +886,7 @@ const ACTIONS = {
     const reply = $("#replyInput").value.trim();
     if (!reply) { fieldProblem("reply", "Paste Claude's reply into the box first.", "#replyInput"); return; }
     S.reply = reply;
-    return run("Reading Claude's reply", async () => accept(await api("parse_import_reply", { reply })));
+    return run("Reading Claude's reply", async () => accept(await api("parse_import_reply", { reply })), { field: "reply" });
   },
   scratch: () => { S.material = emptyMaterial(); S.material.experience.push(newEntry()); S.file = null; S.scratch = true; setupGo("review"); },
   "setup-goto": (el) => setupGo(el.dataset.to),
@@ -934,7 +948,7 @@ const ACTIONS = {
     const reply = $("#replyInput").value.trim();
     if (!reply) { fieldProblem("reply", "Paste Claude's reply into the box first.", "#replyInput"); return; }
     S.A.reply = reply;
-    return run("Reading Claude's reply", async () => { S.A.t = await api("parse_tailor_reply", { reply }); S.A.stale = false; S.A.edited = false; appStep("match"); });
+    return run("Reading Claude's reply", async () => { S.A.t = await api("parse_tailor_reply", { reply }); S.A.stale = false; S.A.edited = false; appStep("match"); }, { field: "reply" });
   },
   "toggle-skill": (el) => {
     const s = el.dataset.skill; const list = S.A.t.skills; const i = list.indexOf(s);
@@ -1049,6 +1063,10 @@ document.addEventListener("input", (ev) => {
   if (el.id === "keyInput") S.keyDraft = el.value;
   if (el.id === "replyInput") { (S.mode === "setup" ? S : S.A).reply = el.value; refreshFoot(); }
 });
+document.addEventListener("input", (ev) => {
+  syncUnsaved();
+  if (ev.target.dataset.path) document.querySelectorAll("[data-counts]").forEach((n) => { n.textContent = countsLine(materialCounts()); });
+});
 document.addEventListener("change", (ev) => {
   const el = ev.target;
   if (el.name === "tpl") { S.template = el.value; render(`input[name=tpl][value="${el.value}"]`); }
@@ -1148,7 +1166,7 @@ function windowFrame() {
         buttons: [["cancel", "Cancel", "quiet"], ["close", "Close anyway", "secondary"]] });
       if (choice !== "close") return;
     }
-    closing = true; S.dirty = false; win.close();
+    closing = true; S.dirty = false; await api("unsaved", { on: false }).catch(() => {}); win.close();
   });
   if (mac) return;
   const box = document.createElement("div");
@@ -1167,6 +1185,37 @@ function windowFrame() {
     b.textContent = max ? "\uE923" : "\uE922"; b.setAttribute("aria-label", max ? "Restore" : "Maximise");
   };
   win.onResized(sync); sync();
+  glass(win).catch(console.warn);
+}
+
+// Windows: the sidebar shows the wallpaper behind the window, blurred (src/glass.rs), and it
+// stays in place as the window moves. Without a wallpaper the sidebar is plain grey.
+async function glass(win) {
+  const root = document.documentElement, set = (k, v) => root.style.setProperty(k, v);
+  let wall = null, screenAt = null;
+  const place = (pos) => {
+    if (!wall || !screenAt) return;
+    const { position, size, scaleFactor: f } = screenAt;
+    const fill = Math.max(size.width / wall.width, size.height / wall.height); // as Windows' Fill does
+    const w = wall.width * fill, h = wall.height * fill;
+    set("--wall-size", `${w / f}px ${h / f}px`);
+    set("--wall-at", `${(position.x + (size.width - w) / 2 - pos.x) / f - 8}px ${(position.y + (size.height - h) / 2 - pos.y) / f - 8}px`);
+  };
+  const measure = async () => { screenAt = await window.__TAURI__.window.currentMonitor(); place(await win.outerPosition()); };
+  const load = async () => {
+    const got = await api("wallpaper", { known: wall?.key || "" });
+    if (!got) { wall = null; root.classList.remove("glass"); return; }
+    if (got.dark) {
+      wall = got;
+      set("--wall-dark", `url(data:image/png;base64,${got.dark})`); set("--wall-light", `url(data:image/png;base64,${got.light})`);
+    }
+    await measure(); root.classList.add("glass");
+  };
+  let late;
+  await win.onMoved(({ payload }) => { place(payload); clearTimeout(late); late = setTimeout(() => measure().catch(() => {}), 150); }); // it may be on another screen now
+  await win.onResized(() => measure().catch(() => {}));
+  await win.onFocusChanged(({ payload }) => { if (payload) load().catch(() => {}); }); // the wallpaper may have changed
+  await load();
 }
 
 // ---- dialogs ------------------------------------------------------------------
