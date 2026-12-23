@@ -62,7 +62,7 @@ function toast(msg, undo) {
     t.append(b);
   }
   document.body.append(t);
-  setTimeout(() => t.remove(), undo ? 8000 : 3200);
+  setTimeout(() => t.remove(), undo ? 8000 : Math.max(3200, msg.length * 75)); // time to read it
 }
 function setPath(obj, path, val) { const ks = path.split("."); const last = ks.pop(); ks.reduce((o, k) => o[k], obj)[last] = val; }
 function emptyMaterial() {
