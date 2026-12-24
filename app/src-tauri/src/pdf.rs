@@ -47,6 +47,25 @@ pub fn text(path: &Path) -> Result<(String, usize)> {
     Ok((pages.join("\n"), n))
 }
 
+/// The clickable links of a PDF: the words each one sits on, and its address.
+pub fn links(path: &Path) -> Result<Vec<(String, String)>> {
+    let p = pdfium()?;
+    let doc = open(p, path)?;
+    let mut out = Vec::new();
+    for page in doc.pages().iter() {
+        let words = page.text().ok();
+        for link in page.links().iter() {
+            let Some(uri) = link.action().and_then(|a| a.as_uri_action().and_then(|u| u.uri().ok())) else { continue };
+            let label = match (&words, link.rect()) {
+                (Some(w), Ok(r)) => w.inside_rect(r),
+                _ => String::new(),
+            };
+            out.push((label, uri));
+        }
+    }
+    Ok(out)
+}
+
 /// PNG images of the first pages, `width` pixels wide.
 pub fn render_pages(path: &Path, width: i32, max_pages: usize) -> Result<Vec<Vec<u8>>> {
     let p = pdfium()?;

@@ -25,6 +25,14 @@ async fn whole_application() {
     let read = handle("read_cv", json!({"path": sample.to_string_lossy()})).await.unwrap();
     assert_eq!(read["pages"].as_array().unwrap().len(), 1);
 
+    // A link hidden behind a word is read too.
+    let tex = data.path().join("linked.tex");
+    let lines = "Staff Nurse at Northgate Hospital, Leeds.\\par ".repeat(10);
+    std::fs::write(&tex, format!(r"\documentclass{{article}}\usepackage[hidelinks]{{hyperref}}\begin{{document}}Priya Shah, \href{{https://www.linkedin.com/in/priya-shah}}{{LinkedIn}}\par {lines}\end{{document}}")).unwrap();
+    let linked = cv_builder::latex::compile(&tex).unwrap();
+    let read = handle("read_cv", json!({"path": linked.to_string_lossy()})).await.unwrap();
+    assert!(read["text"].as_str().unwrap().ends_with("Clickable links in this file:\nLinkedIn: linkedin.com/in/priya-shah"), "{read}");
+
     // Material, then a match from a chat reply, then the documents.
     let m = json!({"details": {"name": "Priya Shah", "email": "priya@example.com", "location": "Leeds"},
         "experience": [{"title": "Staff Nurse", "organisation": "Northgate Hospital", "start": "2021", "end": "now",

@@ -174,7 +174,7 @@ function themeSwitch() {
 function setupFrame() {
   const at = S.step === "done" ? SETUP_STEPS.length : SETUP_STEPS.findIndex(([k]) => k === S.step);
   return `<div class="frame">
-    <header class="head" data-tauri-drag-region><div class="brand" data-tauri-drag-region><h1 data-tauri-drag-region>Set up CV Builder</h1></div>${stepsBar(SETUP_STEPS, at, "setup-step", (i) => i < at || (!!S.material && i <= (S.maxStep || 0)))}</header>
+    <header class="head" data-tauri-drag-region><div class="brand" data-tauri-drag-region><h1 data-tauri-drag-region>Getting started</h1></div>${stepsBar(SETUP_STEPS, at, "setup-step", (i) => i < at || (!!S.material && i <= (S.maxStep || 0)))}</header>
     <main class="body" id="main" tabindex="-1">${SETUP[S.step]()}</main>
     ${SETUP_FOOT[S.step]()}</div>`;
 }

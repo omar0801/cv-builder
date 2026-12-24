@@ -285,6 +285,7 @@ Rules:
 - Any role or industry: nurse, teacher, engineer, retail and so on.
 - Dates as written, shortened to \"Mon YYYY\" or \"YYYY\" when clear; use \"now\" for current roles.
 - When something is unreadable, cut off or ambiguous (a missing end date, garbled text, two possible employers), leave that field empty and add a flag saying what to check, in plain British English, under 15 words.
+- The person's own profiles, website and portfolio go into details.links, without https:// or www. Look for them in the CV and in the \"Clickable links in this file\" list at its end, which gives the address behind words like \"LinkedIn\". Leave out links to employers, schools, certificates and single projects. An email address or phone number found only in that list goes into its own field.
 - Licences, registrations and professional memberships go into certifications; prizes and honours into awards; papers, books, articles and talks into publications; hobbies into interests. Exhibitions, performances and productions the person made are projects. Leave out references.";
 
 pub const IMPORT_CHAT_FORMAT: &str = r#"Reply with only a JSON object in a ```json code block, with exactly these keys:
@@ -439,6 +440,7 @@ mod tests {
     fn import_prompt_holds_rules_and_cv() {
         let p = import_chat_prompt("MY CV TEXT");
         assert!(p.contains("Never invent"));
+        assert!(p.contains("Clickable links in this file"));
         assert!(p.contains("<cv>\nMY CV TEXT\n</cv>"));
     }
 }
