@@ -885,8 +885,9 @@ document.addEventListener("pointermove", (ev) => {
   if (next ? next.previousElementSibling !== drag.li : others.length && others.at(-1).nextElementSibling !== drag.li) {
     if (next) next.before(drag.li); else others.at(-1).after(drag.li);
   }
-  const m = $("#main"), box = m.getBoundingClientRect(); // near an edge, scroll on
-  if (ev.clientY < box.top + 40) m.scrollTop -= 12; else if (ev.clientY > box.bottom - 40) m.scrollTop += 12;
+  // Near an edge, scroll on, but only the way the row is going: it may have been picked up there.
+  const m = $("#main"), box = m.getBoundingClientRect(), down = ev.clientY > drag.y;
+  if (!down && ev.clientY < box.top + 40) m.scrollTop -= 12; else if (down && ev.clientY > box.bottom - 40) m.scrollTop += 12;
 });
 function endDrag(keep) {
   const d = drag; drag = null; document.body.classList.remove("sorting");
@@ -1313,7 +1314,7 @@ const ACTIONS = {
   zoom: (el) => {
     const i = ZOOMS.indexOf(S.zoom || 1);
     S.zoom = el.dataset.to === "fit" ? 1 : ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i + (el.dataset.to === "in" ? 1 : -1)))];
-    render(`[data-act=zoom][data-to=${el.dataset.to}]`);
+    render(el.closest ? `[data-act=zoom][data-to=${el.dataset.to}]` : undefined); // by shortcut, focus stays where it was
   },
   settings: () => openSettings(),
   "settings-close": () => settingsDlg?.close(),
