@@ -60,11 +60,31 @@ fn every_template_typesets_and_passes_ats() {
     let mut long = m.clone();
     long["details"]["location"] = serde_json::json!("Kestrel Valley, West Yorkshire, United Kingdom");
     long["details"]["links"] = serde_json::json!(["linkedin.com/in/priya-shah-example", "github.com/priya-shah-example"]);
+    // Long words at many line ends: none may be split.
+    let words = "implementation responsibilities demonstrating communication successfully multidisciplinary organisational delivery";
+    long["experience"][0]["achievements"] = (0..8).map(|i| {
+        let w: Vec<&str> = words.split(' ').cycle().skip(i).take(11 + i % 4).collect();
+        format!("{} {}", "Led a ".repeat(i % 3 + 1).trim(), w.join(" "))
+    }).collect::<Vec<_>>().into();
+    let mut sel = t["selection"].clone();
+    sel["experience"][long["experience"][0]["id"].as_str().unwrap()] = serde_json::json!([0, 1, 2, 3, 4, 5, 6, 7]);
     for tpl in &compose::TEMPLATES {
         let cv = tmp.path().join(format!("{}-long.tex", tpl.id));
-        std::fs::write(&cv, compose::cv_tex(&long, &t["selection"], t["summary"].as_str().unwrap(), &skills, tpl)).unwrap();
-        let text = pdf::text(&latex::compile(&cv).unwrap_or_else(|e| panic!("{} long contact: {e}", tpl.id))).unwrap().0;
+        std::fs::write(&cv, compose::cv_tex(&long, &sel, t["summary"].as_str().unwrap(), &skills, tpl)).unwrap();
+        let made = latex::compile(&cv).unwrap_or_else(|e| panic!("{} long contact: {e}", tpl.id));
+        let text = pdf::text(&made).unwrap().0;
+        let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        for a in long["experience"][0]["achievements"].as_array().unwrap() {
+            assert!(flat.contains(a.as_str().unwrap()), "{}: a word is split across lines: {a}\n{text}", tpl.id);
+        }
+        let links: Vec<String> = pdf::links(&made).unwrap().into_iter().map(|(_, to)| to).collect();
+        for to in ["mailto:priya.shah@example.com", "tel:07700900123", "https://linkedin.com/in/priya-shah-example", "https://github.com/priya-shah-example"] {
+            assert!(links.iter().any(|l| l == to), "{}: {to} is not clickable: {links:?}", tpl.id);
+        }
         for bit in ["Kestrel Valley, West Yorkshire, United Kingdom", "linkedin.com/in/priya-shah-example", "github.com/priya-shah-example", "priya.shah@example.com"] {
+            if tpl.id == "technical" && bit.contains(".com/") {
+                continue; // shown as LinkedIn and GitHub; its links are checked above
+            }
             assert!(text.contains(bit), "{}: contact item split across lines or changed: {bit}", tpl.id);
         }
     }

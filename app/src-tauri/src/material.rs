@@ -24,6 +24,7 @@ pub fn empty() -> Value {
     for k in SECTIONS.iter().chain(LISTS.iter()) {
         m.insert(k.to_string(), json!([]));
     }
+    m.insert("skill_groups".into(), json!({})); // skill -> the group it is listed under, such as "Languages"
     m.insert("flags".into(), json!([]));
     Value::Object(m)
 }
@@ -95,6 +96,10 @@ pub fn normalise(data: &Value) -> Value {
             }
         }
     }
+    let groups: Map<String, Value> = data.get("skill_groups").and_then(Value::as_object).into_iter().flatten()
+        .map(|(k, v)| (text(Some(&json!(k))), json!(text(Some(v)))))
+        .filter(|(k, v)| v != "" && o["skills"].as_array().unwrap().iter().any(|x| x == k)).collect();
+    o.insert("skill_groups".into(), Value::Object(groups));
     let flags = o["flags"].as_array_mut().unwrap();
     for f in data.get("flags").and_then(Value::as_array).into_iter().flatten() {
         let message = text(f.get("message"));
@@ -207,5 +212,12 @@ mod tests {
             let kept = if n == 0 { "material-damaged.json".into() } else { format!("material-damaged_{n}.json") };
             assert_eq!(std::fs::read_to_string(dir.path().join(kept)).unwrap(), bad);
         }
+    }
+
+    #[test]
+    fn skill_groups_are_kept_only_for_skills_there_are() {
+        let m = normalise(&json!({"skills": ["Python", "Lathe"], "skill_groups": {"Python": " Languages ", "Lathe": "", "SQL": "Languages"}}));
+        assert_eq!(m["skill_groups"], json!({"Python": "Languages"}));
+        assert_eq!(normalise(&json!({}))["skill_groups"], json!({}));
     }
 }

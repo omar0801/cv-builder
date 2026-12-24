@@ -44,7 +44,7 @@ const SECTION = {
 // Layout choices carry over to the next application, except those made on an old one opened again.
 const remember = (k, v) => { if (!S.A.reopened) v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); };
 const LISTS = {
-  skills: { title: "Skills", hint: "Tools, methods and abilities employers search for.", ph: "Add a skill" },
+  skills: { title: "Skills", hint: "Tools, methods and abilities employers search for. For rows in the Technical template, type the group first, such as \u201cLanguages: Python, SQL\u201d.", ph: "Add a skill, or Group: skill, skill" },
   certifications: { one: "certification", title: "Certifications", hint: "Licences, registrations and memberships too, such as Qualified Teacher Status, a driving licence or first aid.", ph: "Add a certification" },
   languages: { one: "language", title: "Languages", hint: "Include your level, for example \u201cSpanish (conversational)\u201d.", ph: "Add a language" },
   awards: { one: "award", title: "Awards", hint: "Prizes, honours, scholarships and recognition at work, with the year.", ph: "Add an award" },
@@ -55,6 +55,11 @@ const LISTS = {
 // ---- helpers ----------------------------------------------------------------
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// The marks a user may type: **bold**, _italic_ and [words](https://address), as on the CV (compose.rs).
+const MARKS = /\*\*([^\s*](?:.*?[^\s*])?)\*\*|\[([^\[\]]+)\]\((https?:\/\/[^\s()]+)\)|(^|[\s(])_([^\s_](?:[^_]*[^\s_])?)_(?=$|[\s.,;:)!?])/;
+const marked = (v, wrap) => { let t = String(v ?? ""), out = ""; for (let m; (m = MARKS.exec(t)); t = t.slice(m.index + m[0].length)) out += wrap("", t.slice(0, m.index) + (m[4] || "")) + wrap(m[1] ? "b" : m[2] ? "u" : "i", marked(m[1] || m[2] || m[5], wrap)); return out + wrap("", t); };
+const unmarked = (v) => marked(v, (tag, t) => t);
+const rich = (v) => marked(v, (tag, t) => (tag ? `<${tag}>${t}</${tag}>` : esc(t)));
 const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const say = (msg) => { $("#live").textContent = msg; };
 const sayPlace = (name, at, n) => say(`${name}, ${at + 1} of ${n}`); // after a move, for a screen reader
@@ -394,6 +399,7 @@ function sectionCard(sec) {
     <header><h2>${cfg.title}</h2>${items.length ? `<span class="muted">${sec === "experience" ? plural(items.length, "role") : `${items.length} added`}${nAch ? `, ${plural(nAch, cfg.ach)}` : ""}</span>` : ""}</header>
     ${items.length ? "" : `<div class="empty-row"><p class="hint">${cfg.hint}</p><button class="btn secondary" data-act="add-entry" data-sec="${sec}">${cfg.add}</button></div>`}
     ${items.length > 1 ? `<p class="hint">The CV lists them in this order${sec === "projects" ? "" : ", so put the newest first"}, with Up and Down.</p>` : ""}
+    ${sec === "experience" && items.length ? `<p class="hint">For bold, put ** on each side of the words, as in **90%**. For a link, type [words](https://address).</p>` : ""}
     ${items.map((e, i) => {
       const flags = flagsFor(i);
       const flagged = (k) => flags.some((f) => (f.where || "").toLowerCase().includes(k));
@@ -430,14 +436,23 @@ function rowList(key) {
   </section>`;
 }
 
+// Skills under their groups, in the order they were added; those in no group come last.
+function skillRows(chip) {
+  const { skills, skill_groups: of = {} } = S.material, names = [...new Set(skills.map((s) => of[s] || ""))].sort((a, b) => !a - !b);
+  const row = (g) => skills.map((s, i) => ((of[s] || "") === g ? chip(s, i) : "")).join("");
+  return names.some(Boolean) ? names.map((g) => `<div class="chip-row"><b>${esc(g || "Other")}</b><div class="chips">${row(g)}</div></div>`).join("") : `<div class="chips">${row("")}</div>`;
+}
+
 function listCard(key) {
   if (ROW_LISTS.includes(key)) return rowList(key);
   const cfg = LISTS[key]; const items = S.material[key] || [];
+  const chip = (s, i) => `<span class="chip">${esc(s)}<button data-act="del-chip" data-key="${key}" data-i="${i}" aria-label="Remove ${esc(s)}">Remove</button></span>`;
+  const rows = key === "skills" && items.some((s) => S.material.skill_groups?.[s]) ? skillRows(chip) : "";
   return `<section class="card" id="list-${key}">
     <header><h2>${cfg.title}</h2>${items.length ? `<span class="muted">${items.length}</span>` : ""}</header>
     <p class="hint">${cfg.hint} Press Enter to add each one.</p>
-    <div class="chips">
-      ${items.map((s, i) => `<span class="chip">${esc(s)}<button data-act="del-chip" data-key="${key}" data-i="${i}" aria-label="Remove ${esc(s)}">Remove</button></span>`).join("")}
+    ${rows}<div class="chips">
+      ${rows ? "" : items.map(chip).join("")}
       <input class="input chip-add" data-chip="${key}" placeholder="${cfg.ph}" aria-label="${cfg.ph}, then press Enter" value="${esc(S.drafts[key] || "")}">
     </div>
   </section>`;
@@ -621,10 +636,10 @@ const SCREENS = {
 const STATUS = { met: ["Met", "ok"], partial: ["Partly", "part"], missing: ["Missing", "miss"] };
 
 function evidenceText(ev, m) {
-  if (LISTS[ev.section]) return m[ev.section][ev.index] || "";
+  if (LISTS[ev.section]) return unmarked(m[ev.section][ev.index]);
   const e = (m[ev.section] || []).find((x) => x.id === ev.entry);
   if (!e) return "";
-  return ev.index == null ? e.title : e.achievements[ev.index] || e.title;
+  return unmarked(ev.index == null ? e.title : e.achievements[ev.index] || e.title);
 }
 
 // Keep each requirement's evidence as words: material can be reordered or removed later, and
@@ -753,9 +768,9 @@ const APP = {
           const picked = sel[sec][e.id];
           const on = picked !== undefined;
           const order = on ? [...picked, ...e.achievements.map((_, i) => i).filter((i) => !picked.includes(i))] : [];
-          const head = `<label class="pick-head check"><input type="checkbox" data-act-change="toggle-entry" data-sec="${sec}" data-id="${e.id}" ${on ? "checked" : ""}><b>${esc(e.title)}</b><span class="muted">${esc(e.organisation)}</span></label>`;
+          const head = `<label class="pick-head check"><input type="checkbox" data-act-change="toggle-entry" data-sec="${sec}" data-id="${e.id}" ${on ? "checked" : ""}><b>${rich(e.title)}</b><span class="muted">${esc(unmarked(e.organisation))}</span></label>`;
           return `<div class="pick">${head}
-            ${order.length ? `<ul class="picks sort" data-sortable="picks" data-sec="${sec}" data-id="${e.id}">${order.map((i, at) => `<li${at < picked.length && picked.length > 1 ? ` data-sort="${i}"` : ""}><label class="check"><input type="checkbox" data-act-change="toggle-ach" data-sec="${sec}" data-id="${e.id}" data-i="${i}" ${at < picked.length ? "checked" : ""}><span>${esc(e.achievements[i])}</span></label>${at < picked.length && picked.length > 1 ? moves(`\u201c${e.achievements[i].slice(0, 40)}\u201d`, at, picked.length, `data-act="move-ach" data-sec="${sec}" data-id="${e.id}" data-i="${i}"`) : ""}</li>`).join("")}</ul>` : ""}
+            ${order.length ? `<ul class="picks sort" data-sortable="picks" data-sec="${sec}" data-id="${e.id}">${order.map((i, at) => `<li${at < picked.length && picked.length > 1 ? ` data-sort="${i}"` : ""}><label class="check"><input type="checkbox" data-act-change="toggle-ach" data-sec="${sec}" data-id="${e.id}" data-i="${i}" ${at < picked.length ? "checked" : ""}><span>${rich(e.achievements[i])}</span></label>${at < picked.length && picked.length > 1 ? moves(`\u201c${unmarked(e.achievements[i]).slice(0, 40)}\u201d`, at, picked.length, `data-act="move-ach" data-sec="${sec}" data-id="${e.id}" data-i="${i}"`) : ""}</li>`).join("")}</ul>` : ""}
           </div>`;
         }).join("")}</section>`;
     };
@@ -781,7 +796,7 @@ const APP = {
         ${roleCard("volunteering", "Volunteering")}
         ${off("skills") ? offCard("skills") : !S.material.skills.length ? "" : `<section class="card"><header><h2>Skills</h2><span class="muted">${plural(t.skills.length, "skill")} on the CV</span></header>
           <p class="hint">Blue skills go on the CV. Press one to add it or leave it off.</p>
-          <div class="chips">${S.material.skills.map((s) => `<button class="chip toggle${t.skills.includes(s) ? " on" : ""}" data-act="toggle-skill" data-skill="${esc(s)}" aria-pressed="${t.skills.includes(s)}">${esc(s)}</button>`).join("")}</div></section>`}
+          ${skillRows((s) => `<button class="chip toggle${t.skills.includes(s) ? " on" : ""}" data-act="toggle-skill" data-skill="${esc(s)}" aria-pressed="${t.skills.includes(s)}">${esc(s)}</button>`)}</section>`}
         <section class="card"><header><h2>Cover letter</h2><span class="muted">Between \u201cDear Hiring Manager,\u201d and \u201cKind regards\u201d</span></header>
           <textarea class="textarea letter" data-t="cover_letter">${esc(t.cover_letter)}</textarea></section>
       </div>
@@ -866,7 +881,7 @@ function oldNote() {
 function onePageCheck() {
   return `<div class="one-page"><label class="check"><input type="checkbox" data-act-change="one-page" aria-describedby="one-page-hint" ${S.A.onePage ? "checked" : ""}>
     <span><b>Fit the CV on one page</b></span></label>
-    <p class="hint" id="one-page-hint">If it runs over, the margins narrow first, then the picks that match this job least are left out.</p></div>`;
+    <p class="hint" id="one-page-hint">If it runs over, ${S.A.template === "technical" ? "" : "the margins narrow first, then "}the picks that match this job least are left out.</p></div>`;
 }
 
 // ---- the CV's sections: their order, and which to leave off ----
@@ -987,7 +1002,7 @@ function leftOutNote() {
     return `<div class="note warn"><p>Still ${pages} pages${what ? ` after leaving out ${what}` : ""}. Shorten your summary or education in My material${sections} or untick more on Match.</p>${list}</div>`;
   }
   if (!items.length) return `<p class="note ok">Fits on one page with everything you picked${A.compact ? ", using narrower margins" : ""}.</p>`;
-  return `<div class="note neutral"><p>Narrowed the margins and left out ${what} to fit one page. Your picks are unchanged.</p>${list}</div>`;
+  return `<div class="note neutral"><p>${A.compact ? "Narrowed the margins and left" : "Left"} out ${what} to fit one page. Your picks are unchanged.</p>${list}</div>`;
 }
 
 function coverage() {
@@ -1100,10 +1115,23 @@ function hasContent(m) {
 async function refreshApps() { try { S.apps = await api("list_applications"); } catch { S.apps = []; } }
 
 // Add what is typed in the lists' boxes. Enter does it, and so does leaving the box or the step.
+// "Python", or a whole group at once: "Languages: Python, SQL". One already there moves to the group.
+function addSkills(v) {
+  const [, group = "", list = v] = v.match(/^([^:,]{2,40}):\s+(.+)$/) || [];
+  const M = S.material, of = (M.skill_groups ||= {}); let added = false;
+  for (const x of (group ? list.split(",") : [list]).map((s) => s.trim()).filter(Boolean)) {
+    const there = M.skills.find((s) => same(s, x));
+    if (!there) { M.skills.push(x); delete of[x]; added = true; }
+    if (group && of[there || x] !== group.trim()) { of[there || x] = group.trim(); added = true; }
+  }
+  return added;
+}
+
 function addDrafts() {
   let added = false;
   for (const [key, text] of Object.entries(S.drafts)) {
     const v = text.trim();
+    if (key === "skills") { added = addSkills(v) || added; continue; }
     if (v && !S.material[key].some((s) => same(s, v))) { S.material[key].push(v); added = true; }
   }
   S.drafts = {};

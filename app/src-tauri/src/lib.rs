@@ -16,6 +16,7 @@ pub mod pdf;
 pub mod selftest;
 pub mod settings;
 pub mod tailor;
+mod technical;
 
 /// A problem the user can fix; the message is shown as it is.
 #[derive(Debug, Clone, PartialEq)]

@@ -235,7 +235,7 @@ fn build_documents(args: &Value) -> Result<Value> {
         if !one_page || n <= 1 {
             break pdf;
         }
-        if !compact {
+        if !compact && !tpl.own {
             compact = true;
             continue;
         }

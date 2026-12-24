@@ -169,6 +169,7 @@ pub fn library(m: &Value) -> (String, HashMap<String, Ref>) {
         }
         lines.push(String::new());
     }
+    let lines: Vec<String> = lines.iter().map(|l| crate::compose::unmarked(l)).collect();
     (lines.join("\n").trim().to_string(), ids)
 }
 
