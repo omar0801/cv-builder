@@ -14,6 +14,7 @@
 
 :root {
   --head-h: 52px; --foot-h: 64px; /* the header and footer rows */
+  --page-max: 1376px; /* the widest a page gets: at the first window size its edge and the title are both 28px in */
   --page: #F5F5F7; --surface: #FFFFFF; --sunken: #F2F2F4; --side: #E6E7EB; --side-edge: rgba(0, 0, 0, .08);
   --line: rgba(0, 0, 0, .1); --line-soft: rgba(0, 0, 0, .06); --line-strong: rgba(0, 0, 0, .22);
   --ink: #1D1D1F; --ink-2: #333336; --ink-3: #56565B; --ink-4: #6E6E73; --box: rgba(0, 0, 0, .48);
@@ -97,7 +98,7 @@ button { cursor: pointer; }
 .steps .step:hover { background: var(--wash); }
 
 .body { overflow: auto; scrollbar-gutter: stable; }
-.wrap { max-width: 1320px; margin: 0 auto; padding: 32px 28px 48px; display: grid; grid-template-columns: minmax(0, 1fr) 460px; gap: 28px; align-items: start; }
+.wrap { max-width: var(--page-max); margin: 0 auto; padding: 32px 28px 48px; display: grid; grid-template-columns: minmax(0, 1fr) 460px; gap: 28px; align-items: start; }
 .wrap.single { grid-template-columns: minmax(0, 760px); justify-content: center; }
 .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .aside { position: sticky; top: 32px; display: flex; flex-direction: column; gap: 16px; }
@@ -294,7 +295,8 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 /* The main button sits in the window's corner. On a Mac their curves share a centre: 16px in from
    the right and the bottom, with the window's 26px radius less that gap. */
 .foot-in { height: 100%; padding: 16px 16px 16px 28px; display: flex; align-items: center; gap: 12px; }
-.frame > .foot .foot-in { padding-left: max(28px, calc((100% - var(--sb, 0px) - 1320px) / 2 + 28px)); } /* with the page above it */
+.frame > .foot .foot-in { padding-left: 16px; } /* setup: both ends sit in the window's corners, 16px in */
+.frame > .foot .left > .btn.quiet:first-child { margin-left: 4px; } /* its words line up with the title's */
 .foot .left > .btn.quiet:first-child { margin-left: -8px; }
 .foot .btn.primary, .foot .btn.secondary { height: 32px; border-radius: var(--radius-foot); }
 .foot .left { display: flex; gap: 8px; align-items: center; }
@@ -305,8 +307,15 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 
 /* ---- done ---- */
 .card .intro h2 { font-size: 20px; }
-.done-hero { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px 0 8px; }
-.done-counts { margin: 0 auto 24px; max-width: 460px; text-align: center; font-weight: 500; text-wrap: pretty; }
+.wrap.done { grid-template-columns: minmax(0, 520px); }
+.wrap.done .intro { text-align: center; margin: 24px 0 8px; }
+.wrap.done .intro p { text-wrap: balance; }
+/* Counts as plain rows: what on the left, how much on the right. */
+.tally { list-style: none; margin: -8px 0; padding: 0; }
+.tally li { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; }
+.tally li + li { border-top: 1px solid var(--line-soft); }
+.tally .val { color: var(--ink-3); font-variant-numeric: tabular-nums; text-align: right; }
+.tally .tally-todo > span { color: var(--warn-ink); font-weight: 500; }
 
 /* ---- motion: one moment, the step content settling in ---- */
 .enter { animation: enter .45s var(--ease) both; }
@@ -498,10 +507,9 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .square .winctl button { width: 46px; border-radius: 0; }
 /* The header stops short of the Windows buttons, and in setup starts after the Mac's. */
 /* On a wide window the title stays over the centred page. */
-.app-head { padding-left: max(28px, calc((100% - var(--sb, 0px) - 1320px) / 2 + 28px)); }
+.app-head { padding-left: max(28px, calc((100% - var(--sb, 0px) - var(--page-max)) / 2 + 28px)); }
 .os-win .head { padding-right: 162px; }
-.os-win .frame > .head { padding-right: max(162px, calc((100% - var(--sb, 0px) - 1320px) / 2 + 28px)); }
-.os-mac .frame > .head { padding-left: max(92px, calc((100% - var(--sb, 0px) - 1320px) / 2 + 28px)); }
+.os-mac .frame > .head { padding-left: 92px; } /* after the window buttons */
 .head, .side .brand { user-select: none; -webkit-user-select: none; }
 /* ---- theme switch ---- */
 .theme { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-sm); background: var(--fill); }
@@ -514,8 +522,6 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .head > .theme { margin-left: 8px; }
 .theme { width: max-content; }
 
-/* Setup has no sidebar: line the header up with the 1320px content column below it. */
-.frame > .head { padding-inline: max(28px, calc((100% - var(--sb, 0px) - 1320px) / 2 + 28px)); }
 .head > .btn.quiet { margin-left: -8px; }
 
 /* ---- dialog ---- */

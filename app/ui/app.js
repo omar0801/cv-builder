@@ -319,11 +319,15 @@ const SETUP = {
   },
 
   done() {
-    const c = { ...materialCounts(), flags: S.counts?.flags };
-    return `<div class="wrap single"><div class="col"><section class="card">
-      <div class="done-hero"><div class="intro"><h2>Your material is ready</h2><p>Saved on this computer. Next, paste a job ad and CV Builder makes a CV and cover letter for it from this material.</p></div></div>
-      <p class="done-counts">${countsLine(c)}.${c.flags ? ` ${plural(c.flags, "thing")} left to check in My material.` : ""}</p>
-    </section></div></div>`;
+    const m = S.material, ach = m.experience.reduce((n, e) => n + e.achievements.filter(Boolean).length, 0), flags = S.counts?.flags;
+    const row = (label, value) => `<li><span>${label}</span><span class="val">${value}</span></li>`;
+    const rows = ["experience", "education", "skills", "projects", "volunteering", ...Object.keys(LISTS).slice(1)].filter((k) => m[k].length)
+      .map((k) => row((SECTION[k] || LISTS[k]).title, k === "experience" ? `${plural(m[k].length, "role")}${ach ? `, ${plural(ach, "achievement")}` : ""}` : m[k].length));
+    return `<div class="wrap single done"><div class="col">
+      <div class="intro"><h2>Your material is ready</h2><p>Saved on this computer. Next, paste a job ad and get a CV and cover letter made from this material.</p></div>
+      <section class="card"><ul class="tally">
+        ${flags ? `<li class="tally-todo"><span>${plural(flags, "thing")} left to check</span><button class="btn secondary sm" data-act="setup-goto" data-to="review">Check now</button></li>` : ""}
+        ${rows.join("") || row("Nothing added yet", "")}</ul></section></div></div>`;
   },
 };
 
