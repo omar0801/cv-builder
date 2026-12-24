@@ -148,7 +148,7 @@ impl Drop for WorkDir {
 /// Refuse early when a document is open in a program that would not let it be replaced.
 fn check_free(path: &Path) -> Result<()> {
     if path.exists() && std::fs::OpenOptions::new().write(true).open(path).is_err() {
-        return user(format!("Your documents were not changed: {} is open in another program. Close it there, then make it again.", path.file_name().unwrap_or_default().to_string_lossy()));
+        return user(format!("Your documents were not changed: {} is locked, or open in another program. Unlock or close it, then make it again.", path.file_name().unwrap_or_default().to_string_lossy()));
     }
     Ok(())
 }

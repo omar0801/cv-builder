@@ -235,7 +235,7 @@ const SETUP = {
         <h2>Drop your current CV here</h2>
         <p>PDF or Word (.docx). Any layout works.</p>
         <span class="btn secondary" style="margin-top:6px">Choose file</span>
-        <input type="file" id="fileInput" accept=".pdf,.docx" aria-label="Choose your current CV, PDF or Word">
+        <input type="file" id="fileInput" accept=".pdf,.docx" aria-label="Choose your current CV, PDF or Word" title="Choose your current CV">
       </label>`;
     let action = "";
     if (S.material && S.read) action = S.file ? `<p class="muted" style="margin:0">Claude has read this CV. Press Continue, or choose another file to start again.</p>` : "";
@@ -313,7 +313,7 @@ const SETUP = {
           <button role="tab" aria-selected="${tab === "cv"}" class="${tab === "cv" ? "on" : ""}" data-act="tpl-tab" data-to="cv">CV</button>
           <button role="tab" aria-selected="${tab === "letter"}" class="${tab === "letter" ? "on" : ""}" data-act="tpl-tab" data-to="letter">Cover letter</button></div>
           <span class="muted">${esc(name)}, with sample details</span></header>
-        <div class="pages"><img alt="${esc(name)} ${tab === "cv" ? "CV" : "cover letter"} with sample details" src="tpl/${esc(cur)}-${tab}.png"></div>
+        <div class="pages fit"><img alt="${esc(name)} ${tab === "cv" ? "CV" : "cover letter"} with sample details" src="tpl/${esc(cur)}-${tab}.png"></div>
       </section></aside>
     </div>`;
   },
@@ -322,14 +322,10 @@ const SETUP = {
     const c = { ...materialCounts(), flags: S.counts?.flags };
     return `<div class="wrap single"><div class="col"><section class="card">
       <div class="done-hero"><div class="intro"><h2>Your material is ready</h2><p>Saved on this computer. Next, paste a job ad and CV Builder makes a CV and cover letter for it from this material.</p></div></div>
-      ${statsRow([...COUNTED.map(([k, one]) => [c[k], plural(c[k], one).replace(/^\d+ /, "")]), [c.flags, "left to check"]].filter(([n]) => n))}
+      <p class="done-counts">${countsLine(c)}.${c.flags ? ` ${plural(c.flags, "thing")} left to check in My material.` : ""}</p>
     </section></div></div>`;
   },
 };
-
-function statsRow(items) {
-  return `<div class="stats">${items.map(([n, l]) => `<div><b>${n ?? 0}</b><span>${l}</span></div>`).join("")}</div>`;
-}
 
 // Setup footers: Back and "Skip for now" on the left, the next step on the right.
 function setupFoot(back, right) {
@@ -519,11 +515,11 @@ async function checkForUpdate() {
 // Settings' own check: says what it found, also when that is nothing.
 function updateLine() {
   const u = S.update;
-  if (u) return `<p role="status">Version ${esc(u.version)} is ready.</p>
+  if (u) return `<div><h3>Updates</h3><p role="status">Version ${esc(u.version)} is ready.</p></div>
     <div><button class="btn secondary sm" data-act="update-install"${u.installing ? " disabled" : ""}>${u.installing ? "Updating\u2026" : "Restart to update"}</button></div>`;
   const said = { checking: "Checking\u2026", latest: "You have the latest version.", failed: "Could not check. Look at your internet connection and try again.",
     refused: "The update could not be installed, and nothing has changed. Check again to retry." }[S.updateSaid] || "";
-  return `<p role="status">Version ${esc(S.status?.version || "")}. ${said}</p>
+  return `<div><h3>Updates</h3><p role="status">Version ${esc(S.status?.version || "")}. ${said}</p></div>
     <div><button class="btn secondary sm" data-act="update-check"${S.updateSaid === "checking" ? " disabled" : ""}>Check for updates</button></div>`;
 }
 
@@ -588,10 +584,10 @@ const SCREENS = {
     const q = (S.appFilter || "").trim().toLowerCase();
     const shown = S.apps.filter((a) => !q || `${a.company} ${a.role}`.toLowerCase().includes(q));
     const row = (a) => `<tr data-act="open-app" data-folder="${esc(a.folder)}"><td><b>${esc(a.company)}</b></td><td>${esc(a.role)}</td><td class="num">${madeOn(a)}</td>
-      <td class="end"><div class="row-acts">
+      <td class="end"><div class="row-acts"><span class="row-more">
         <button class="btn quiet sm" data-act="open-file" data-path="${esc(a.folder)}" aria-label="Show ${esc(a.company)}, ${esc(a.role)} in its folder">Show in folder</button>
         <button class="btn quiet sm" data-act="rename-app" data-folder="${esc(a.folder)}" aria-label="Rename ${esc(a.company)}, ${esc(a.role)}">Rename</button>
-        <button class="btn quiet sm subtle" data-act="delete-app" data-folder="${esc(a.folder)}" aria-label="Delete ${esc(a.company)}, ${esc(a.role)}">Delete</button>
+        <button class="btn quiet sm subtle" data-act="delete-app" data-folder="${esc(a.folder)}" aria-label="Delete ${esc(a.company)}, ${esc(a.role)}">Delete</button></span>
         <button class="btn secondary sm" data-act="open-app" data-folder="${esc(a.folder)}" aria-label="Open ${esc(a.company)}, ${esc(a.role)}">Open</button></div></td></tr>`;
     return `<header class="head app-head" data-tauri-drag-region><div class="title" data-tauri-drag-region><h1 data-tauri-drag-region>Applications</h1></div></header>
       <main class="body" id="main" tabindex="-1"><div class="wrap single wide"><div class="col">
@@ -1067,7 +1063,7 @@ async function loadFile(file) {
 async function mayReplace(by) {
   if (!S.material || !(hasContent(S.material) || S.material.details.name)) return true;
   return (await ask({ title: "Replace what you have so far?", text: `Your details, and anything you corrected or added, would be ${by}.`,
-    buttons: [["cancel", "Cancel", "quiet"], ["replace", "Replace", "danger"]], focus: "cancel" })) === "replace";
+    buttons: [["cancel", "Cancel", "secondary"], ["replace", "Replace", "danger"]], focus: "cancel" })) === "replace";
 }
 
 function accept(material) {
@@ -1148,7 +1144,7 @@ async function leaveMatch() {
   if (!matchUnsaved()) return true;
   const r = await ask({ title: "Leave without making the CV?",
     text: `Your picks and edits for ${S.A.company || "this job"} are not in a CV yet, so they would be lost.`,
-    buttons: [["cancel", "Stay", "quiet"], ["leave", "Leave without making it", "secondary"], ["build", "Make CV and letter", "primary"]] });
+    buttons: [["cancel", "Cancel", "secondary"], ["leave", "Leave anyway", "secondary"], ["build", "Make CV and letter", "primary"]] });
   if (r === "build") { S.screen = "new"; ACTIONS.build(); }
   return r === "leave";
 }
@@ -1399,7 +1395,7 @@ const ACTIONS = {
     const a = appFor(el.dataset.folder); if (!a) return;
     const r = await ask({ title: `Delete ${a.company}${a.role ? `, ${a.role}` : ""}?`,
       text: "This deletes its CV, cover letter and match from this computer. It cannot be undone.",
-      buttons: [["cancel", "Cancel", "quiet"], ["delete", "Delete", "danger"]], focus: "cancel" });
+      buttons: [["cancel", "Cancel", "secondary"], ["delete", "Delete", "danger"]], focus: "cancel" });
     if (r !== "delete") return;
     await run("Deleting the application", async () => {
       await api("delete_application", { folder: a.folder });
@@ -1618,7 +1614,7 @@ function windowFrame() {
   async function mayClose() {
     if (S.dirty) {
       const choice = await ask({ title: "Save your changes first?", text: "You have edits in My material that are not saved yet.",
-        buttons: [["cancel", "Cancel", "quiet"], ["discard", "Close without saving", "secondary"], ["save", "Save and close", "primary"]] });
+        buttons: [["cancel", "Cancel", "secondary"], ["discard", "Close without saving", "secondary"], ["save", "Save and close", "primary"]] });
       if (choice === "cancel") return false;
       if (choice === "save") {
         try { await saveMaterial(); render(); }
@@ -1627,7 +1623,8 @@ function windowFrame() {
     }
     if (matchUnsaved()) {
       const choice = await ask({ title: "Close without making the CV?", text: `Your picks and edits for ${S.A.company || "this job"} are not in a CV yet, so they would be lost.`,
-        buttons: [["cancel", "Cancel", "quiet"], ["close", "Close anyway", "secondary"]] });
+        buttons: [["cancel", "Cancel", "secondary"], ["close", "Close anyway", "secondary"], ["build", "Make CV and letter", "primary"]] });
+      if (choice === "build") { S.screen = "new"; ACTIONS.build(); }
       if (choice !== "close") return false;
     }
     return true;
@@ -1695,7 +1692,7 @@ function renameApp(folder) {
     <div class="row wrap-sm"><label class="field"><span>Company</span><input class="input" id="rnC" value="${esc(a.company)}"></label>
       <label class="field"><span>Role</span><input class="input" id="rnR" value="${esc(a.role)}"></label></div>
     <p class="field-err" id="rnE" role="alert" hidden></p>
-    <div class="dialog-acts"><button class="btn quiet" data-r="cancel">Cancel</button><button class="btn primary" data-r="save">Save</button></div>`);
+    <div class="dialog-acts"><button class="btn secondary" data-r="cancel">Cancel</button><button class="btn primary" data-r="save">Save</button></div>`);
   const save = async () => {
     const company = m.back.querySelector("#rnC").value.trim(), role = m.back.querySelector("#rnR").value.trim();
     try { await api("rename_application", { folder, company, role }); }
@@ -1719,13 +1716,13 @@ function settingsHtml() {
     : `<p>No key saved, so CV Builder uses the free Claude chat route.</p>
        <div class="row"><input class="input" type="password" id="keyInput" placeholder="sk-ant-..." autocomplete="off" value="${esc(S.keyDraft)}" aria-label="Claude API key"${errAttr("key")}>
          <button class="btn secondary" data-act="save-key">Save key</button></div>${fieldErr("key")}${keyHelp()}`;
-  return `<h2 id="dlgT">Settings</h2>
-    <section class="set"><h3>Appearance</h3>${themeSwitch()}<p>Auto follows your ${IS_MAC ? "Mac" : "Windows"} setting.</p></section>
+  return `<h2 id="dlgT">Settings</h2><div class="dialog-body">
+    <section class="set side-by"><div><h3>Appearance</h3><p>Auto follows your ${IS_MAC ? "Mac" : "Windows"} setting.</p></div>${themeSwitch()}</section>
     <section class="set"><h3>Claude API key</h3>${key}</section>
-    <section class="set"><h3>Your files</h3><p class="path">${esc(st.data_folder || "")}</p>
+    <section class="set side-by"><div><h3>Your files</h3><p class="path">${esc(st.data_folder || "")}</p></div>
       <div><button class="btn secondary sm" data-act="open-file" data-path="${esc(st.data_folder || "")}">Show folder</button></div></section>
-    <section class="set"><h3>Updates</h3>${updateLine()}</section>
-    <section class="set"><h3>Template credits</h3><p class="credits">${list.map((t) => `${esc(t.name)}: ${esc(t.credit)}`).join(" ")}</p></section>
+    <section class="set side-by">${updateLine()}</section>
+    <section class="set"><h3>Template credits</h3><p class="credits">${list.map((t) => `${esc(t.name)}: ${esc(t.credit)}`).join(" ")}</p></section></div>
     <div class="dialog-acts"><button class="btn secondary" data-act="settings-close">Done</button></div>`;
 }
 function openSettings() {
@@ -1738,7 +1735,9 @@ function openSettings() {
 }
 function refreshSettings(focusSel) {
   if (!settingsDlg) return;
+  const at = settingsDlg.back.querySelector(".dialog-body").scrollTop;
   settingsDlg.back.querySelector(".dialog").innerHTML = settingsHtml();
+  settingsDlg.back.querySelector(".dialog-body").scrollTop = at; // where it was
   if (focusSel) settingsDlg.back.querySelector(focusSel)?.focus();
 }
 
