@@ -21,7 +21,7 @@ The first CV you make downloads about 40 MB of LaTeX files once (internet needed
 
 The apps are not code-signed yet, so each system asks once. Windows may show "Windows protected your PC": click **More info**, then **Run anyway**. A Mac says the app could not be checked: close that message, open **System Settings > Privacy & Security**, scroll down and click **Open Anyway** (on macOS 14 and older, right-click the app and choose **Open**).
 
-Your material, applications and settings live in **Documents/CVBuilder**. Updating or uninstalling the app never touches that folder.
+Your material, applications and settings live in **Documents/CVBuilder**. Updating or uninstalling the app never touches that folder, and you can copy it to another computer: each application finds its PDFs in its own folder.
 
 ## Using Claude
 
@@ -54,6 +54,7 @@ The code is in `app/`: the back end in `app/src-tauri/src` (Rust), the interface
 - `tests/fixtures/sample-cv-nurse.pdf` is a fictional CV for tests and demos.
 - The app icons are in `app/src-tauri/icons`. Their masters are drawn in HTML in `assets/icon-src/`.
 - LaTeX engine order: the bundled Tectonic, then `pdflatex` on PATH, then `tectonic` on PATH. Set `CVBUILDER_TEX_ENGINE=pdflatex` or `=tectonic` to force one.
+- Set `CVB_NO_KEY=1` when testing on a computer with a saved Claude API key: the app then never touches the key, so a test cannot spend credit.
 - `cv-builder --self-test` checks a built app can find its engines, typeset a sample CV and read it back. It prints the result and writes `self-test.txt` in the current folder.
 
 ## Releasing

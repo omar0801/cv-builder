@@ -68,7 +68,7 @@ pub fn get_api_key() -> String {
 /// Store the key ("" removes it).
 pub fn save_api_key(key: &str) -> Result<()> {
     let Some(entry) = key_entry() else {
-        return user("This computer has no system keychain to store the key in. Set the ANTHROPIC_API_KEY environment variable instead.");
+        return user("Your key could not be stored on this computer. Use the free route instead.");
     };
     if key.is_empty() {
         let _ = entry.delete_credential(); // nothing stored is fine
@@ -185,7 +185,7 @@ pub async fn fetch_job_text(url: &str) -> Result<String> {
     let text = html_to_text(&html);
     if char_len(&text) < MIN_JOB_CHARS {
         return user(format!(
-            "This job site loads its ads with JavaScript after the page opens, so the app only sees an empty page. {PASTE_HINT}"
+            "This site does not let the app read its ads. {PASTE_HINT}"
         ));
     }
     Ok(text)
@@ -244,7 +244,7 @@ fn call_error(e: CallError) -> UserError {
             match api.kind() {
                 ApiErrorKind::Authentication => "Claude rejected the API key. Check it and save it again.".into(),
                 ApiErrorKind::PermissionDenied => "This API key is not allowed to use the model. Check your Claude Console account.".into(),
-                ApiErrorKind::RateLimit => "Claude is rate limiting this key. Wait a minute and try again.".into(),
+                ApiErrorKind::RateLimit => "Claude is busy with this key. Wait a minute and try again.".into(),
                 _ if detail.to_lowercase().contains("credit balance") => {
                     "Your Claude account has no credits left. Add some under Billing in the Claude Console.".into()
                 }

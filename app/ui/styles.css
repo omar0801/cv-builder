@@ -278,7 +278,8 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 /* The main button sits in the window's corner. On a Mac their curves share a centre: 16px in from
    the right and the bottom, with the window's 26px radius less that gap. */
 .foot-in { height: 100%; padding: 16px 16px 16px 28px; display: flex; align-items: center; gap: 12px; }
-.frame > .foot .foot-in { padding-left: 16px; }
+.frame > .foot .foot-in { padding-left: max(28px, calc((100% - var(--sb, 0px) - 1320px) / 2 + 28px)); } /* with the page above it */
+.foot .left > .btn.quiet:first-child { margin-left: -8px; }
 .foot .btn.primary, .foot .btn.secondary { height: 32px; border-radius: 10px; }
 .foot .left { display: flex; gap: 8px; align-items: center; }
 .foot .right { display: flex; gap: 8px; margin-left: auto; align-items: center; }
@@ -402,7 +403,8 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .files li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--ink-2); }
 .files li span { overflow-wrap: anywhere; }
 .files .btn.quiet { margin-right: -10px; } /* its word, not its box, ends where the card's text does */
-.col > div > .btn.quiet:only-child, .hint .btn.quiet { margin-left: -8px; }
+.col > div > .btn.quiet:only-child { margin-left: -8px; }
+.note .btn.quiet, .hint .btn.quiet, .route-line .btn.quiet { padding: 0; } /* in a sentence: it lines up when it wraps */
 .seg { display: flex; box-shadow: 0 0 0 1px var(--line); border-radius: var(--radius-sm); }
 .seg button, .prev > header > .muted { white-space: nowrap; }
 .seg button { border: 0; background: transparent; padding: 5px 14px; font-size: 13px; font-weight: 500; color: var(--ink-4); border-radius: var(--radius-sm); }

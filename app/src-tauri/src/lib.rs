@@ -40,7 +40,7 @@ pub fn user<T>(message: impl Into<String>) -> Result<T> {
 pub fn io_err(what: &str) -> impl Fn(std::io::Error) -> UserError + '_ {
     move |e| {
         eprintln!("{what}: {e}");
-        UserError(format!("{what}. {e}"))
+        UserError(format!("{what}. Check the disk is not full and that nothing else has the file open, then try again."))
     }
 }
 

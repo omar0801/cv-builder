@@ -130,7 +130,7 @@ pub fn save_to(root: &Path, data: &Value) -> Result<Value> {
     std::fs::create_dir_all(root).map_err(io_err("Could not create your CV Builder folder"))?;
     let file = material_file(root);
     if damaged_in(root) {
-        std::fs::rename(&file, paths::free_name(&root.join("material-damaged.json"))).map_err(io_err("Could not set the damaged material.json aside"))?;
+        std::fs::rename(&file, paths::free_name(&root.join("material-damaged.json"))).map_err(io_err("Could not keep the file that could not be read"))?;
     }
     let body = serde_json::to_string_pretty(&data).expect("material is JSON");
     write_safely(&file, body).map_err(io_err("Could not save your material"))?;
