@@ -33,8 +33,19 @@ pub fn latex_escape(text: &str) -> String {
     out
 }
 
+/// Quotes as TeX writes them. A straight double quote opens at the start of a word, else closes.
 pub fn normalize_quotes(s: &str) -> String {
-    s.replace('\u{201C}', "``").replace('\u{201D}', "''").replace('\u{2018}', "`").replace('\u{2019}', "'")
+    let mut straight = String::with_capacity(s.len());
+    let mut before = ' ';
+    for c in s.chars() {
+        match c {
+            '"' if before.is_whitespace() || "([{/-\u{2013}\u{2014}".contains(before) => straight.push_str("``"),
+            '"' => straight.push_str("''"),
+            _ => straight.push(c),
+        }
+        before = c;
+    }
+    straight.replace('\u{201C}', "``").replace('\u{201D}', "''").replace('\u{2018}', "`").replace('\u{2019}', "'")
 }
 
 enum Engine {
@@ -174,6 +185,7 @@ mod tests {
         assert_eq!(latex_escape(r"50% & #1_a {x} ~^\ <|>"),
             r"50\% \& \#1\_a \{x\} \textasciitilde{}\textasciicircum{}\textbackslash{} \textless{}\textbar{}\textgreater{}");
         assert_eq!(normalize_quotes("\u{201C}hi\u{201D} it\u{2019}s"), "``hi'' it's");
+        assert_eq!(normalize_quotes("\"Reading aloud\" (\"a talk\")"), "``Reading aloud'' (``a talk'')");
     }
 
     #[test]

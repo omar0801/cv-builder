@@ -1,8 +1,8 @@
 //! The user's material: everything they have done, from which each CV is picked.
 //!
 //! One JSON file, material.json, in the data folder: details, work experience with achievements,
-//! education, optional projects and volunteering, and lists of skills, certifications and
-//! languages. Kept as JSON values so the page and this file agree on one shape.
+//! education, optional projects and volunteering, and lists of skills, certifications,
+//! languages, awards, publications and interests. Kept as JSON values so the page and this file agree on one shape.
 
 use std::path::{Path, PathBuf};
 
@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value};
 use crate::{io_err, paths, Result};
 
 pub const SECTIONS: [&str; 4] = ["experience", "education", "projects", "volunteering"];
-pub const LISTS: [&str; 3] = ["skills", "certifications", "languages"];
+pub const LISTS: [&str; 6] = ["skills", "certifications", "languages", "awards", "publications", "interests"];
 pub const DETAIL_KEYS: [&str; 5] = ["name", "email", "phone", "location", "links"];
 
 pub fn empty() -> Value {

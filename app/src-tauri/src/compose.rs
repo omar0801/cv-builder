@@ -12,7 +12,8 @@ use serde_json::{json, Value};
 use crate::latex::{latex_escape, normalize_quotes};
 use crate::{pdf, Result};
 
-const HEADINGS: [(&str, &str); 8] = [
+/// Every section a CV can have, in the usual order.
+const HEADINGS: [(&str, &str); 11] = [
     ("summary", "Summary"),
     ("experience", "Experience"),
     ("education", "Education"),
@@ -21,6 +22,9 @@ const HEADINGS: [(&str, &str); 8] = [
     ("volunteering", "Volunteering"),
     ("certifications", "Certifications"),
     ("languages", "Languages"),
+    ("awards", "Awards"),
+    ("publications", "Publications"),
+    ("interests", "Interests"),
 ];
 
 fn heading(key: &str) -> &'static str {
@@ -73,7 +77,7 @@ pub const TEMPLATES: [Template; 5] = [
         id: "clean",
         org_first: true,
         name: "Clean",
-        blurb: "Small capitals and tight spacing, so a lot fits on one page. Popular in tech and engineering.",
+        blurb: "Small capitals and tight spacing, so a lot fits on one page. Good when you have plenty to show.",
         credit: "Based on Jake's Resume by Jake Gutierrez (MIT licence).",
         size: "11pt",
         margins: "top=1.3cm,bottom=1.3cm,left=1.6cm,right=1.6cm",
@@ -366,17 +370,33 @@ pub fn trim_lowest(sel: &mut Value, m: &Value, hide: &[String]) -> Option<Trimme
     None
 }
 
-/// Sections a user may leave off a CV. Summary, Experience, Education and Skills always stay:
-/// an ATS looks for them.
-pub const OPTIONAL_SECTIONS: [&str; 4] = ["projects", "volunteering", "certifications", "languages"];
+/// Sections a user may leave off a CV: all but Experience, whose roles are picked one by one.
+pub fn can_hide(key: &str) -> bool {
+    key != "experience" && HEADINGS.iter().any(|(k, _)| *k == key)
+}
+
+/// A full section order from the one asked for: unknown and repeated names go, and sections it
+/// does not mention come after, in their usual order.
+pub fn section_order(wanted: &[String]) -> Vec<&'static str> {
+    let mut order: Vec<&'static str> = Vec::new();
+    let asked = wanted.iter().filter_map(|w| HEADINGS.iter().map(|(k, _)| *k).find(|k| k == w));
+    for k in asked.chain(HEADINGS.map(|(k, _)| k)) {
+        if !order.contains(&k) {
+            order.push(k);
+        }
+    }
+    order
+}
 
 /// How a CV is laid out beyond its template.
 #[derive(Default)]
 pub struct CvOptions<'a> {
     /// Narrow margins and tighter lists, about what a hand-made one-page CV uses.
     pub compact: bool,
-    /// Optional sections to leave off (see OPTIONAL_SECTIONS).
+    /// Sections to leave off (see can_hide).
     pub hide: &'a [String],
+    /// The sections' order (see section_order); empty for the usual one.
+    pub order: &'a [String],
 }
 
 pub fn cv_tex(m: &Value, sel: &Value, summary: &str, skills: &[String], t: &Template) -> String {
@@ -389,28 +409,30 @@ pub fn cv_tex_with(m: &Value, sel: &Value, summary: &str, skills: &[String], t: 
         body.push(r"\newgeometry{top=1cm,bottom=1cm,left=1.3cm,right=1.3cm}\setlist[itemize]{itemsep=0pt,topsep=1pt,parsep=0pt}".to_string());
     }
     body.push(header(&m["details"]));
-    let mut section = |key: &str, lines: Vec<String>| {
-        if !lines.is_empty() && !(OPTIONAL_SECTIONS.contains(&key) && o.hide.iter().any(|h| h == key)) {
+    let empty = json!({});
+    let picked = |sec: &str, swap: bool| entries(m.get(sec), Some(sel.get(sec).unwrap_or(&empty)), false, swap);
+    let joined = |items: &[String]| if items.is_empty() { vec![] } else { vec![items.iter().map(|x| esc(x)).collect::<Vec<_>>().join(", ")] };
+    for key in section_order(o.order) {
+        if can_hide(key) && o.hide.iter().any(|h| h == key) {
+            continue;
+        }
+        let lines = match key {
+            "summary" if summary.trim().is_empty() => vec![],
+            "summary" => vec![esc(summary)],
+            "experience" | "volunteering" => picked(key, false),
+            "projects" => picked(key, t.org_first),
+            "education" => entries(m.get(key), None, true, false),
+            "skills" => joined(skills),
+            // One to a line: titles are long and often hold commas.
+            "awards" | "publications" => match strs(m, key) {
+                items if items.is_empty() => vec![],
+                items => vec![format!(r"\begin{{itemize}}{}\end{{itemize}}", items.iter().map(|x| format!(r"\item {}", esc(x))).collect::<String>())],
+            },
+            _ => joined(&strs(m, key)),
+        };
+        if !lines.is_empty() {
             body.push(format!(r"\cvsection{{{}}}", heading(key)));
             body.extend(lines);
-        }
-    };
-    if !summary.trim().is_empty() {
-        section("summary", vec![esc(summary)]);
-    }
-    let empty = json!({});
-    section("experience", entries(m.get("experience"), Some(sel.get("experience").unwrap_or(&empty)), false, false));
-    section("education", entries(m.get("education"), None, true, false));
-    if !skills.is_empty() {
-        section("skills", vec![skills.iter().map(|x| esc(x)).collect::<Vec<_>>().join(", ")]);
-    }
-    for sec in ["projects", "volunteering"] {
-        section(sec, entries(m.get(sec), Some(sel.get(sec).unwrap_or(&empty)), false, t.org_first && sec == "projects"));
-    }
-    for key in ["certifications", "languages"] {
-        let items = strs(m, key);
-        if !items.is_empty() {
-            section(key, vec![items.iter().map(|x| esc(x)).collect::<Vec<_>>().join(", ")]);
         }
     }
     format!("{}\\begin{{document}}\n{}\n\\end{{document}}\n", preamble(t, false), body.join("\n"))
@@ -465,11 +487,9 @@ pub fn ats_from_text(text: &str, pages: usize, m: &Value, requirements: &Value) 
         "Email can be read".into(),
         if email.is_empty() { "Add your email in My material.".into() } else { String::new() },
     );
-    let found: Vec<&str> = HEADINGS
-        .iter()
-        .map(|(_, h)| *h)
-        .filter(|h| text.lines().any(|l| l.trim().eq_ignore_ascii_case(h))) // headings print in capitals
-        .collect();
+    // In the order a machine meets them; headings may print in capitals.
+    let found: Vec<&str> =
+        text.lines().filter_map(|l| HEADINGS.iter().map(|(_, h)| *h).find(|h| l.trim().eq_ignore_ascii_case(h))).collect();
     add(found.len() >= 3, "Standard section headings".into(), found.join(", "));
     let joined = text.chars().any(is_ligature);
     // Some fonts give a typed hyphen back as U+2010 or U+2011, which breaks links and keywords.
@@ -547,11 +567,34 @@ mod tests {
     }
 
     #[test]
+    fn sections_go_in_the_order_asked_for() {
+        let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(section_order(&[]), HEADINGS.map(|(k, _)| k));
+        // Unknown and repeated names go; what is not mentioned comes after.
+        let o = section_order(&v(&["summary", "education", "nonsense", "education", "skills"]));
+        assert_eq!(o[..5], ["summary", "education", "skills", "experience", "projects"]);
+        assert_eq!(o.len(), HEADINGS.len());
+
+        let m = crate::material::normalise(&json!({"details": {"name": "Sam Reed"},
+            "experience": [{"id": "e", "title": "Shop assistant", "achievements": ["Served customers"]}],
+            "education": [{"title": "A levels", "organisation": "Park College"}],
+            "publications": ["Poem, in Verse & Voice, 2025"], "awards": ["Duke of Edinburgh, Gold"], "interests": ["Football", "Baking"]}));
+        let (order, hide) = (v(&["summary", "education", "interests", "experience"]), v(&["skills", "experience"]));
+        let tex = cv_tex_with(&m, &json!({"experience": {"e": [0]}}), "Reliable.", &["Till".into()], template("classic"),
+                              &CvOptions { compact: false, hide: &hide, order: &order });
+        let at = |h: &str| tex.find(&format!(r"\cvsection{{{h}}}"));
+        let seen: Vec<usize> = ["Summary", "Education", "Interests", "Experience", "Awards", "Publications"].map(|h| at(h).unwrap_or_else(|| panic!("no {h}"))).to_vec();
+        assert!(at("Skills").is_none(), "hidden");
+        assert!(seen.is_sorted(), "{seen:?}"); // Experience is there: it cannot be hidden
+        assert!(tex.contains(r"\item Poem, in Verse \& Voice, 2025") && tex.contains("Football, Baking"));
+    }
+
+    #[test]
     fn hides_optional_sections_and_compacts() {
         let m = sample();
         let sel = json!({"experience": {"r1": [0]}, "projects": {"p1": [0]}});
         let hide = vec!["certifications".to_string(), "projects".to_string(), "experience".to_string()];
-        let tex = cv_tex_with(&m, &sel, "", &[], template("classic"), &CvOptions { compact: true, hide: &hide });
+        let tex = cv_tex_with(&m, &sel, "", &[], template("classic"), &CvOptions { compact: true, hide: &hide, order: &[] });
         assert!(!tex.contains(r"\cvsection{Certifications}"));
         assert!(!tex.contains("Ward newsletter"));
         assert!(tex.contains(r"\cvsection{Experience}")); // only optional sections can be hidden by the app

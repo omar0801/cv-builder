@@ -150,12 +150,13 @@ fn build_documents(args: &Value) -> Result<Value> {
     let mut sel = t.get("selection").cloned().unwrap_or_else(|| json!({}));
     // First it tightens the margins and lists, as a hand-made one-page CV would; only then do picks go.
     let hide: Vec<String> = args.get("hide").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str)
-        .filter(|k| compose::OPTIONAL_SECTIONS.contains(k)).map(String::from).collect();
+        .filter(|k| compose::can_hide(k)).map(String::from).collect();
+    let order: Vec<String> = args.get("order").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
     let mut compact = false;
     let mut trimmed: Vec<compose::Trimmed> = Vec::new();
     let summary = t.get("summary").and_then(Value::as_str).unwrap_or("");
     let make = |sel: &Value, compact: bool| -> Result<(PathBuf, usize)> {
-        let tex = compose::cv_tex_with(&m, sel, summary, &skills, tpl, &compose::CvOptions { compact, hide: &hide });
+        let tex = compose::cv_tex_with(&m, sel, summary, &skills, tpl, &compose::CvOptions { compact, hide: &hide, order: &order });
         std::fs::write(&cv_tex, tex).map_err(io_err("Could not write the CV"))?;
         let pdf = latex::compile(&cv_tex).map_err(|e| UserError(format!("The CV could not be typeset: {e}")))?;
         let n = pdf::text(&pdf)?.1;
@@ -223,7 +224,7 @@ fn build_documents(args: &Value) -> Result<Value> {
     let files = json!({"cv": cv_pdf.to_string_lossy(), "letter": letter_pdf.as_ref().map(|p| p.to_string_lossy())});
     let record = json!({"version": 2, "company": company, "role": role, "job_link": arg(args, "job_link"),
                         "job_description": job_text, "candidate_name": name, "created": created,
-                        "tailored": t, "template": tpl.id, "one_page": one_page, "left_out": left_out, "hide": hide, "compact": compact,
+                        "tailored": t, "template": tpl.id, "one_page": one_page, "left_out": left_out, "hide": hide, "order": compose::section_order(&order), "compact": compact,
                         "files": files, "ats": ats});
     std::fs::write(folder.join(jobs::APPLICATION_FILE), serde_json::to_string_pretty(&record).unwrap())
         .map_err(io_err("Could not save the application"))?;

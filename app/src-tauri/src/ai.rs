@@ -276,13 +276,13 @@ Rules:
 - Any role or industry: nurse, teacher, engineer, retail and so on.
 - Dates as written, shortened to \"Mon YYYY\" or \"YYYY\" when clear; use \"now\" for current roles.
 - When something is unreadable, cut off or ambiguous (a missing end date, garbled text, two possible employers), leave that field empty and add a flag saying what to check, in plain British English, under 15 words.
-- Put anything that is not work, education, projects or volunteering into skills, certifications or languages, or leave it out.";
+- Licences, registrations and professional memberships go into certifications; prizes and honours into awards; papers, books, articles and talks into publications; hobbies into interests. Exhibitions, performances and productions the person made are projects. Leave out references.";
 
 pub const IMPORT_CHAT_FORMAT: &str = r#"Reply with only a JSON object in a ```json code block, with exactly these keys:
 {"details": {"name": "", "email": "", "phone": "", "location": "", "links": []},
  "experience": [{"title": "", "organisation": "", "location": "", "start": "", "end": "", "achievements": []}],
  "education": [], "projects": [], "volunteering": [],
- "skills": [], "certifications": [], "languages": [],
+ "skills": [], "certifications": [], "languages": [], "awards": [], "publications": [], "interests": [],
  "flags": [{"where": "", "message": ""}]}
 education, projects and volunteering use the same item shape as experience."#;
 
@@ -343,6 +343,12 @@ pub struct ImportedCV {
     pub certifications: Vec<String>,
     #[serde(default)]
     pub languages: Vec<String>,
+    #[serde(default)]
+    pub awards: Vec<String>,
+    #[serde(default)]
+    pub publications: Vec<String>,
+    #[serde(default)]
+    pub interests: Vec<String>,
     #[serde(default)]
     pub flags: Vec<Flag>,
 }
