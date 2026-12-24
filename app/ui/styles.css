@@ -21,7 +21,8 @@
   --accent-fill: color-mix(in srgb, var(--accent) 80%, black); /* behind white text: 5:1 and up */
   --accent-tint: color-mix(in srgb, var(--accent) 10%, transparent); --accent-ink: color-mix(in srgb, var(--accent) 78%, black);
   --accent-line: color-mix(in srgb, var(--accent) 35%, transparent); --selection: color-mix(in srgb, var(--accent) 24%, transparent);
-  --ring: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+  --ring-soft: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); /* round a field, which has its own line */
+  --ring: 0 0 0 2px var(--accent), 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent);
   --brand: #635BFF; --brand-hover: #5248F0; --brand-press: #463CDB;
   --ok: #0E6245; --ok-tint: #CBF4C9;
   --warn-ink: #7A4D00; --warn-tint: #FFF8E6; --warn-line: #F5D88E;
@@ -95,6 +96,7 @@ button { cursor: pointer; }
 /* ---- cards ---- */
 .card { background: var(--surface); border-radius: var(--radius); padding: 20px 22px; display: flex; flex-direction: column; gap: 14px; }
 .card > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.card > header .btn { margin: -3px 0; } /* a header is as tall with a button as without */
 .card h2 { font-size: 13px; font-weight: 600; margin: 0; }
 .card { scroll-margin-top: 16px; }
 .lead { margin: 0; color: var(--ink-2); text-wrap: pretty; }
@@ -131,7 +133,7 @@ p.muted { text-wrap: pretty; }
 .input { height: 30px; }
 .textarea { min-height: 120px; resize: vertical; line-height: 1.5; }
 .input:hover, .textarea:hover { box-shadow: 0 0 0 1px var(--line-strong); }
-.input:focus, .textarea:focus { outline: none; box-shadow: 0 0 0 1px var(--accent), var(--ring); }
+.input:focus, .textarea:focus { outline: none; box-shadow: 0 0 0 1px var(--accent), var(--ring-soft); }
 .input::placeholder, .textarea::placeholder { color: var(--placeholder); }
 .input.flagged { box-shadow: 0 0 0 1px var(--warn-line), 0 0 0 3px var(--warn-tint); }
 /* A pop-up menu: its name on the left, the menu on the right, as a row in System Settings. */
@@ -148,7 +150,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .choice input { appearance: none; width: 16px; height: 16px; margin: 2px 0 0; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--box); flex: none; transition: box-shadow .15s; }
 .choice input:checked { background: radial-gradient(circle, #fff 0 2.6px, transparent 3.2px), var(--accent-fill); box-shadow: none; }
 .choice:has(input:checked) { box-shadow: 0 0 0 1px var(--accent); }
-.choice:has(input:focus-visible) { box-shadow: 0 0 0 1px var(--accent), var(--ring); }
+.choice:has(input:focus-visible) { box-shadow: 0 0 0 1px var(--accent), var(--ring-soft); }
 .choice b { display: block; font-weight: 600; }
 .choice small { display: block; color: var(--ink-3); font-size: 13px; margin-top: 2px; }
 
@@ -199,6 +201,8 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .sort li:hover .moves, .sort li:has(:focus-visible) .moves { opacity: 1; pointer-events: auto; }
 .rows .moves, .rows li:hover .moves { position: static; padding: 0; background: none; opacity: 1; pointer-events: auto; }
 .rows.sort [data-sort]:hover { background: none; }
+.touch .sort .moves, .touch .ach .text-del { opacity: 1; pointer-events: auto; }
+.touch .sort li:not(:hover) .moves { background: none; }
 .sorting .moves { opacity: 0 !important; }
 .sections .check { margin: 0 -6px; }
 .sections p.muted { margin: -2px 0 6px; font-size: 12px; }
@@ -213,7 +217,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .drop { position: relative; }
 .drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .drop:hover .btn { box-shadow: 0 0 0 1px var(--line-strong); }
-.drop:has(input:focus-visible) { box-shadow: 0 0 0 1px var(--accent), var(--ring); }
+.drop:has(input:focus-visible) { box-shadow: 0 0 0 1px var(--accent), var(--ring-soft); }
 .drop h2 { font-size: 16px; font-weight: 600; margin: 4px 0 0; }
 .drop p { margin: 0; color: var(--ink-4); font-size: 13px; }
 .file { display: flex; align-items: center; gap: 12px; }
@@ -367,7 +371,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .picks li:not([data-sort]):hover { background: var(--sunken); }
 .check input { appearance: none; flex: none; width: 16px; height: 16px; margin: 2px 0 0; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--box); background: var(--surface) center / 10px no-repeat; transition: background-color .15s, box-shadow .15s; }
 .check input:checked { background-color: var(--accent); box-shadow: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2 4-4.4' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
-.check input:focus-visible { box-shadow: var(--ring); }
+.check input:focus-visible { box-shadow: inset 0 0 0 1px var(--box), 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
 .picks .check:has(input:not(:checked)) span { color: var(--ink-4); }
 .chip.toggle { cursor: pointer; padding: 4px 12px; color: var(--ink-3); border: 0; transition: background .15s, color .15s, box-shadow .15s; }
 .chip.toggle:hover { box-shadow: 0 0 0 1px var(--line-strong); }
@@ -376,7 +380,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .chip.term.on { color: var(--ok); background: var(--ok-tint); box-shadow: none; }
 
 /* ---- documents ---- */
-.wrap.docs { grid-template-columns: minmax(0, 1fr) 380px; }
+.wrap.docs { grid-template-columns: minmax(0, 1fr) 380px; padding-bottom: 32px; }
 /* The preview stays in view while the settings beside it scroll. */
 .wrap.docs > .prev { position: sticky; top: 32px; }
 .wrap.docs > .aside { position: static; }

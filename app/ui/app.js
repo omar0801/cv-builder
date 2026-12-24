@@ -56,6 +56,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const say = (msg) => { $("#live").textContent = msg; };
+const sayPlace = (name, at, n) => say(`${name}, ${at + 1} of ${n}`); // after a move, for a screen reader
 // A short message at the foot of the window. With `undo`, it carries an Undo button and stays longer.
 function toast(msg, undo) {
   document.querySelectorAll(".toast").forEach((t) => t.remove());
@@ -236,7 +237,7 @@ const SETUP = {
     return `<div class="wrap">
       <div class="col">
         <div class="intro"><h2>Start with the CV you already have</h2>
-          <p>Claude reads it into fields you can check and edit, so you never retype your work history. You can add more than fits on one CV afterwards.</p></div>
+          <p>Claude, an AI assistant, reads it into fields you can check and edit, so you never retype your work history. You can add more than fits on one CV afterwards.</p></div>
         ${errorNote()}${workingPanel("Nothing is saved until you check it. This usually takes under a minute:")}${fileCard}
         ${routeCard(S, "How should Claude read it?", action)}
         ${S.scratch ? "" : `<div><button class="btn quiet" data-act="scratch">No CV yet? Start from scratch</button></div>`}
@@ -247,7 +248,7 @@ const SETUP = {
           <li>The file is read on this computer. Only its text is sent to Claude, just to read it.</li>
           <li>Claude copies facts from your CV. It does not add or improve anything at this step.</li>
           <li>You check every field next to your original before anything is saved.</li>
-          <li>Everything stays in your CV Builder folder on this computer.</li>
+          <li>Your CV and material are saved only on this computer.</li>
         </ul></section></aside>
     </div>`;
   },
@@ -383,6 +384,7 @@ function sectionCard(sec) {
   return `<section class="card" id="sec-${sec}">
     <header><h2>${cfg.title}</h2>${items.length ? `<span class="muted">${sec === "experience" ? plural(items.length, "role") : `${items.length} added`}${nAch ? `, ${plural(nAch, cfg.ach)}` : ""}</span>` : ""}</header>
     ${items.length ? "" : `<div class="empty-row"><p class="hint">${cfg.hint}</p><button class="btn secondary" data-act="add-entry" data-sec="${sec}">${cfg.add}</button></div>`}
+    ${items.length > 1 ? `<p class="hint">The CV lists them in this order${sec === "projects" ? "" : ", so put the newest first"}, with Up and Down.</p>` : ""}
     ${items.map((e, i) => {
       const flags = flagsFor(i);
       const flagged = (k) => flags.some((f) => (f.where || "").toLowerCase().includes(k));
@@ -399,7 +401,7 @@ function sectionCard(sec) {
             <button class="btn text-del" data-act="del-ach" data-sec="${sec}" data-i="${i}" data-j="${j}" aria-label="Remove ${cfg.ach} ${j + 1}">Remove</button></li>`).join("")}
         </ul>
         <div class="entry-foot"><button class="btn quiet" data-act="add-ach" data-sec="${sec}" data-i="${i}">${cfg.achAdd}</button>
-          <button class="btn quiet subtle" data-act="del-entry" data-sec="${sec}" data-i="${i}" aria-label="Remove ${esc(e.title || `this ${cfg.one}`)}">Remove ${cfg.one}</button></div>
+          <span class="row-tools">${items.length > 1 ? moves(e.title || `this ${cfg.one}`, i, items.length, `data-act="move-entry" data-sec="${sec}" data-i="${i}"`) : ""}<button class="btn quiet subtle" data-act="del-entry" data-sec="${sec}" data-i="${i}" aria-label="Remove ${esc(e.title || `this ${cfg.one}`)}">Remove ${cfg.one}</button></span></div>
       </div>`;
     }).join("")}
     ${items.length ? `<div><button class="btn secondary" data-act="add-entry" data-sec="${sec}">${cfg.add}</button></div>` : ""}
@@ -413,7 +415,7 @@ function rowList(key) {
   return `<section class="card" id="list-${key}">
     <header><h2>${cfg.title}</h2>${items.length ? `<span class="muted">${items.length}</span>` : ""}</header>
     <p class="hint">${cfg.hint}${items.length > 1 ? " Put the most important first, with Up and Down." : ""} Press Enter to add each one.</p>
-    ${items.length ? `<ul class="ach rows sort" data-sortable="items" data-key="${key}">${items.map((s, i) => `<li${items.length > 1 ? ` data-sort="${i}"` : ""}><input class="input" data-path="${key}.${i}" data-item="${key}" data-i="${i}" aria-label="${cfg.one} ${i + 1}" value="${esc(s)}">
+    ${items.length ? `<ul class="ach rows sort" data-sortable="items" data-key="${key}">${items.map((s, i) => `<li${items.length > 1 ? ` data-sort="${i}"` : ""}><textarea class="input ach-in" rows="1" data-path="${key}.${i}" data-item="${key}" data-i="${i}" aria-label="${cfg.one} ${i + 1}">${esc(s)}</textarea>
       <span class="row-tools">${items.length > 1 ? moves(s, i, items.length, `data-act="move-item" data-key="${key}" data-i="${i}"`) : ""}<button class="btn text-del" data-act="del-chip" data-key="${key}" data-i="${i}" aria-label="Remove ${esc(s)}">Remove</button></span></li>`).join("")}</ul>` : ""}
     <input class="input" data-chip="${key}" placeholder="${cfg.ph}" aria-label="${cfg.ph}, then press Enter" value="${esc(S.drafts[key] || "")}">
   </section>`;
@@ -441,7 +443,7 @@ function originalPanel() {
 }
 
 function materialCounts(m = S.material) {
-  const ach = ["experience", "education", "projects", "volunteering"].reduce((n, s) => n + m[s].reduce((k, e) => k + e.achievements.filter(Boolean).length, 0), 0);
+  const ach = ["experience", "projects", "volunteering"].reduce((n, s) => n + m[s].reduce((k, e) => k + e.achievements.filter(Boolean).length, 0), 0);
   return { roles: m.experience.filter((e) => e.title).length, ach, education: m.education.length, ...Object.fromEntries(Object.keys(LISTS).map((k) => [k, m[k].length])), projects: m.projects.length, volunteering: m.volunteering.length };
 }
 
@@ -547,7 +549,7 @@ function appFoot() {
   const A = S.A;
   const back = (to, label) => `<button class="btn secondary" data-act="app-step" data-to="${to}">${label}</button>`;
   if (A.step === "match") return foot(back("job", "Back to the job"), primary("Make CV and letter", "build", { busyLabel: "Making your CV" }));
-  if (A.step === "docs") return foot(back("match", "Change what\u2019s included"), primary(A.tab === "letter" ? "Open cover letter (PDF)" : "Open CV (PDF)", "open-file", { extra: `data-path="${esc((A.tab === "letter" ? A.files?.letter : A.files?.cv) || "")}"` }));
+  if (A.step === "docs") return foot(back("match", "Back to the match"), `<button class="btn secondary" data-act="open-file" data-path="${esc(A.folder || "")}">Show in folder</button>` + primary(A.tab === "letter" ? "Open cover letter (PDF)" : "Open CV (PDF)", "open-file", { extra: `data-path="${esc((A.tab === "letter" ? A.files?.letter : A.files?.cv) || "")}"` }));
   return foot("", A.route === "key" ? primary("Match to my material", "match", { disabled: !S.status?.has_key, busyLabel: "Matching" })
                                     : chatPrimary(A, "read-match", "copy-match"));
 }
@@ -616,7 +618,7 @@ function keepEvidence(t, m = S.material) {
 // are carried over to it as it is now.
 function useMatch(t, m) {
   t.words = wordsOf(t, m);
-  Object.assign(S.A, { t: keepEvidence(t, m), stale: markOf(m) !== markOf(S.material), adChanged: false, edited: true, unticked: null });
+  Object.assign(S.A, { t: keepEvidence(t, m), stale: markOf(m) !== markOf(S.material), adChanged: false, edited: true, unticked: null, skillOrder: null });
   syncPicks(); appStep("match");
 }
 
@@ -686,7 +688,7 @@ const APP = {
           </div>
           <div class="row">
             <label class="field"><span>Link to the ad (optional)</span><input class="input" data-app="link" value="${esc(A.link)}" placeholder="https://..."></label>
-            <button class="btn secondary" style="align-self:flex-end" data-act="fetch-job" ${A.link.trim() ? "" : "disabled"}>Get the ad from the link</button>
+            <button class="btn secondary" style="align-self:flex-end; height:30px" data-act="fetch-job" ${A.link.trim() ? "" : "disabled"}>Get the ad from the link</button>
           </div>
           <label class="field"><span>Job ad</span><textarea class="textarea job" data-app="job" placeholder="Paste the whole ad: duties, requirements and anything about the employer."${errAttr("job")}>${esc(A.job)}</textarea>${fieldErr("job")}</label>
         </section>
@@ -729,14 +731,15 @@ const APP = {
         ${A.adChanged ? `<div class="note warn"><div><b>The ad changed since this match.</b> Go back to the job and match again.</div></div>` : ""}
         ${A.stale ? `<div class="note warn"><div><b>Your material changed since this match.</b> Check the picks, or go back to the job and match again.</div></div>` : ""}
         <section class="card">
-          <header><h2>What the ad asks for</h2><span class="muted">${n("met")} met, ${n("partial")} partly, ${n("missing")} missing</span></header>
+          <header><h2>What the ad asks for</h2><span class="muted">${[["met", "met"], ["partial", "partly"], ["missing", "missing"]].filter(([k]) => n(k)).map(([k, w]) => `${n(k)} ${w}`).join(", ")}</span></header>
           <ul class="reqs">${reqs.map((r) => {
             const [label, cls] = STATUS[r.status] || STATUS.missing;
-            const ev = same(r.shown, r.text) ? "" : r.shown;
-            return `<li><span class="pill ${cls}">${label}</span><div><b>${esc(r.text)}</b>${ev ? `<small>${esc(ev)}</small>` : r.status === "missing" ? `<small>Not in your material, so the CV leaves it out.</small>` : ""}</div></li>`;
+            const why = r.status === "missing" ? "Not in your material, so the CV leaves it out." : r.shown && !same(r.shown, r.text) ? r.shown
+              : r.status === "partial" ? "Only part of this is in your material." : "Listed in your material.";
+            return `<li><span class="pill ${cls}">${label}</span><div><b>${esc(r.text)}</b><small>${esc(why)}</small></div></li>`;
           }).join("")}</ul>
         </section>
-        ${t.notes ? `<div class="note warn"><div><b>Worth knowing:</b> ${esc(t.notes)}</div></div>` : ""}
+        ${t.notes ? `<div class="note warn"><div><b>Worth knowing:</b> ${esc(t.notes)} <button class="btn quiet sm" data-act="screen" data-to="material">Open My material</button></div></div>` : ""}
         ${off("summary") ? offCard("summary") : `<section class="card"><header><h2>Summary</h2></header>
           <textarea class="textarea" data-t="summary" style="min-height:96px" aria-label="Summary">${esc(t.summary)}</textarea></section>`}
         ${roleCard("experience", "Experience")}
@@ -775,12 +778,12 @@ const APP = {
         ${(A.edited || A.stale) && !S.busy ? `<div class="note warn"><div>${A.edited ? "You changed what\u2019s included" : "Your material changed"} since this CV was made. <button class="btn quiet sm" data-act="build">Make it again</button></div></div>` : ""}
         <section class="card">
           <header><h2>Layout</h2></header>
-          <p class="hint">Changes here make this CV and cover letter again.</p>
+          <p class="hint">Any change here remakes your CV and cover letter.</p>
           <label class="pick-row"><span>Template</span>
             <select class="input" data-act-change="doc-tpl">${(S.status?.templates || []).map((t) => `<option value="${esc(t.id)}" ${t.id === (A.template || S.status.template) ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>
-          ${sectionList()}
           ${onePageCheck()}
           ${leftOutNote()}
+          ${sectionList()}
         </section>
         <section class="card">
           <header><h2>Files</h2><span class="muted">In your CV Builder folder</span></header>
@@ -788,7 +791,6 @@ const APP = {
             <li title="${esc(base(A.files?.cv))}"><span>CV</span><button class="btn quiet sm" data-act="open-file" data-path="${esc(A.files?.cv || "")}">Open</button></li>
             ${A.files?.letter ? `<li title="${esc(base(A.files.letter))}"><span>Cover letter</span><button class="btn quiet sm" data-act="open-file" data-path="${esc(A.files.letter)}">Open</button></li>` : ""}
           </ul>
-          <div><button class="btn secondary" data-act="open-file" data-path="${esc(A.folder || "")}">Show in folder</button></div>
         </section>
         <section class="card">
           <header><h2>Can employers’ systems read it?</h2></header>
@@ -834,7 +836,7 @@ function sectionList() {
   const moved = String(sectionOrder().filter(onCv)) !== String(suggestedOrder().filter(onCv)) || rows.some((k) => hide.includes(k));
   const lost = ["education", "skills"].filter((k) => hide.includes(k) && rows.includes(k)).map((k) => CV_SECTIONS[k].toLowerCase());
   return `<div class="sections" role="group" aria-labelledby="sections-h">
-    <div class="sections-top"><b id="sections-h">Sections</b>${moved ? `<button class="btn quiet sm" data-act="reset-sections">Reset</button>` : ""}</div>
+    <div class="sections-top"><b id="sections-h">Sections</b>${moved ? `<button class="btn quiet sm" data-act="reset-sections">Reset to suggested</button>` : ""}</div>
     <p class="muted">Drag to reorder, or use Up and Down. Untick a section to leave it off.${S.A.reopened ? "" : " Your order and what you leave off are kept for your next application."}</p>
     <ul class="sort" data-sortable="sections">${rows.map((k, i) => `<li data-sort="${k}">
       <label class="check"><input type="checkbox" data-act-change="section" value="${k}" ${k === "experience" ? "checked disabled" : hide.includes(k) ? "" : "checked"}><span>${CV_SECTIONS[k]}${k === "experience" ? ` <span class="muted">Always on</span>` : ""}</span></label>
@@ -867,6 +869,9 @@ for (const t of ["pointerup", "pointercancel"]) document.addEventListener(t, () 
 // Any [data-sortable] list: the row follows the pointer into place, and letting go keeps the order.
 let drag = null;
 document.addEventListener("pointerdown", (ev) => {
+  // By touch, a swipe scrolls the page as usual, and Up and Down show on every row instead.
+  document.documentElement.classList.toggle("touch", ev.pointerType === "touch");
+  if (ev.pointerType === "touch") return;
   if (ev.button || ev.target.closest("button, input, a, select, textarea")) return;
   const li = ev.target.closest("[data-sort]");
   if (li) drag = { li, list: li.parentElement, y: ev.clientY, on: false };
@@ -922,16 +927,15 @@ function leftOutNote() {
   const pages = A.pages.cv.length;
   if (pages > 1) {
     const hideable = USUAL.slice(4).some((k) => onCv(k) && !(A.hide || []).includes(k));
-    const sections = hideable ? ", untick a section above," : "";
-    return `<div class="note warn"><p>Still ${pages} pages${what ? ` after leaving out ${what}` : ""}. Shorten your summary or education in My material${sections} or untick more under Change what\u2019s included.</p>${list}</div>`;
+    const sections = hideable ? ", untick a section below," : "";
+    return `<div class="note warn"><p>Still ${pages} pages${what ? ` after leaving out ${what}` : ""}. Shorten your summary or education in My material${sections} or untick more on Match.</p>${list}</div>`;
   }
   if (!items.length) return `<p class="note ok">Fits on one page with everything you picked${A.compact ? ", using narrower margins" : ""}.</p>`;
   return `<div class="note neutral"><p>Narrowed the margins and left out ${what} to fit one page. Your picks are unchanged.</p>${list}</div>`;
 }
 
 function coverage() {
-  const t = S.A.t; const reqs = t.requirements || [];
-  const n = (s) => reqs.filter((r) => r.status === s).length;
+  const t = S.A.t;
   const off = (sec) => (S.A.hide || []).includes(sec);
   const has = (sec) => off(sec) ? 0 : Object.keys(t.selection[sec]).length;
   const picked = [has("experience") ? plural(has("experience"), "role") : "", has("projects") ? plural(has("projects"), "project") : "", has("volunteering") ? plural(has("volunteering"), "volunteering role") : ""].filter(Boolean);
@@ -940,7 +944,6 @@ function coverage() {
   const long = ach + has("experience") + has("projects") + has("volunteering") > 20; // about a page and a half or more
   return `<section class="card"><header><h2>This application</h2></header>
     <dl class="sum">
-      <div><dt>The ad asks for</dt><dd>${n("met")} met, ${n("partial")} partly, ${n("missing")} missing</dd></div>
       <div><dt>On the CV</dt><dd>${[...picked, plural(ach, "achievement")].join(", ")}</dd></div>
       ${also.length ? `<div><dt>Also on it, in full</dt><dd class="list">${also.join(", ")}</dd></div>` : ""}
       ${S.A.pages?.cv ? `<div><dt>When last made</dt><dd>${plural(S.A.pages.cv.length, "page")}</dd></div>` : ""}
@@ -1116,7 +1119,7 @@ const ACTIONS = {
     if (!key) { fieldProblem("key", "Paste your API key first.", "#keyInput"); refreshSettings("#keyInput"); return; }
     try {
       await api("save_api_key", { key }); S.status = await api("status"); S.keyDraft = ""; S.fieldError = null;
-      toast("Key saved in your system keychain");
+      toast("Key saved securely on this computer");
     } catch (e) { S.fieldError = { k: "key", msg: e.message }; }
     render(); refreshSettings("#keyInput");
   },
@@ -1164,6 +1167,14 @@ const ACTIONS = {
     if (to < 0 || to >= list.length) return;
     [list[+i], list[to]] = [list[to], list[+i]]; editedMaterial();
     render(`[data-act="move-item"][data-key="${key}"][data-i="${to}"][data-dir="${dir}"]`);
+    sayPlace(list[to], to, list.length);
+  },
+  "move-entry": (el) => {
+    const { sec, i, dir } = el.dataset; const list = S.material[sec], to = +i + +dir;
+    if (to < 0 || to >= list.length) return;
+    [list[+i], list[to]] = [list[to], list[+i]]; editedMaterial();
+    render(`[data-act="move-entry"][data-sec="${sec}"][data-i="${to}"][data-dir="${dir}"]`);
+    sayPlace(list[to].title || SECTION[sec].one, to, list.length);
   },
   jump: (el) => {
     pendingTidy?.(); // first, or its redraw would stop the scroll
@@ -1215,7 +1226,13 @@ const ACTIONS = {
   },
   "toggle-skill": (el) => {
     const s = el.dataset.skill; const list = S.A.t.skills; const i = list.indexOf(s);
-    if (i >= 0) list.splice(i, 1); else list.push(s);
+    const all = (S.A.skillOrder ||= [...list]); // so one turned off and on again goes back to its place
+    if (i >= 0) list.splice(i, 1);
+    else {
+      if (!all.includes(s)) all.push(s);
+      const before = all.slice(0, all.indexOf(s)).reverse().find((x) => list.includes(x));
+      list.splice(before === undefined ? 0 : list.indexOf(before) + 1, 0, s);
+    }
     S.A.edited = true; render();
   },
   build: () => {
@@ -1242,15 +1259,27 @@ const ACTIONS = {
   },
   "move-section": (el) => {
     const rows = moveIn(sectionOrder().filter(onCv), el.dataset.key, +el.dataset.dir);
-    if (rows) return setSections(rows);
+    if (!rows) return;
+    const made = setSections(rows);
+    sayPlace(CV_SECTIONS[el.dataset.key], rows.indexOf(el.dataset.key), rows.length); // after "Making your CV", so it is heard
+    return made;
   },
   "reset-sections": () => {
-    S.A.order = null; S.A.hide = []; S.A.tab = "cv"; remember("cvb.order", null); remember("cvb.hide", null);
-    render("[data-act-change=section]:not([disabled])"); return ACTIONS.build();
+    const A = S.A;
+    const set = (order, hide) => {
+      Object.assign(A, { order, hide, tab: "cv" });
+      remember("cvb.order", order && JSON.stringify(order)); remember("cvb.hide", hide.length ? JSON.stringify(hide) : null);
+      render("[data-act-change=section]:not([disabled])"); return ACTIONS.build();
+    };
+    const was = [A.order, A.hide || []];
+    const made = set(null, []);
+    toast("Sections are as suggested again", () => { if (S.A === A) set(...was); });
+    return made;
   },
   "move-ach": (el) => {
     const { sec, id, i, dir } = el.dataset; const order = moveIn(S.A.t.selection[sec][id], +i, +dir);
-    if (order) setPicks(sec, id, order);
+    if (!order) return;
+    setPicks(sec, id, order); sayPlace(findEntry(sec, id).achievements[+i], order.indexOf(+i), order.length);
   },
   tab: (el) => { S.A.tab = el.dataset.to; render(); $(".pages").scrollTop = 0; },
   "tpl-tab": (el) => { S.tplTab = el.dataset.to; render(`[data-act=tpl-tab][data-to=${el.dataset.to}]`); },
@@ -1337,7 +1366,7 @@ function moveClick(ev, el) {
   if (!el || el.disabled) return;
   // Found again by what it moves, not by focus: a click does not focus a button on a Mac.
   const d = el.dataset, y = el.getBoundingClientRect().top;
-  const sel = d.act === "move-item" ? `[data-act="move-item"][data-key="${d.key}"][data-i="${+d.i + +d.dir}"][data-dir="${d.dir}"]` : focusedSelector(el);
+  const sel = /^move-(item|entry)$/.test(d.act) ? `[data-act="${d.act}"][data-${d.key ? "key" : "sec"}="${d.key || d.sec}"][data-i="${+d.i + +d.dir}"][data-dir="${d.dir}"]` : focusedSelector(el);
   ACTIONS[el.dataset.act](el);
   const now = $(sel);
   if (now && ev.detail) $("#main").scrollTop += now.getBoundingClientRect().top - y;
@@ -1356,6 +1385,7 @@ document.addEventListener("input", (ev) => {
     document.querySelectorAll(`#err-${S.fieldError.k}`).forEach((n) => n.remove());
     el.removeAttribute("aria-invalid"); el.removeAttribute("aria-describedby"); S.fieldError = null;
   }
+  if (el.dataset.item && /[\r\n]/.test(el.value)) el.value = el.value.replace(/\s*[\r\n]+\s*/g, " "); // pasted lines: still one item
   if (el.classList.contains("ach-in")) fitHeight(el);
   if ("filter" in el.dataset) {
     S.appFilter = el.value;
@@ -1456,6 +1486,7 @@ document.addEventListener("keydown", (ev) => {
     ev.preventDefault();
     addDrafts(); render(`[data-chip="${el.dataset.chip}"]`);
   }
+  if (ev.key === "Enter" && el.dataset.item) { ev.preventDefault(); $(`[data-chip="${el.dataset.item}"]`)?.focus(); return; }
   if (ev.key === "Enter" && /\.achievements\.\d+$/.test(el.dataset.path || "")) {
     ev.preventDefault();
     const [sec, i] = el.dataset.path.split(".");
@@ -1595,7 +1626,7 @@ function settingsHtml() {
   const st = S.status || {};
   const list = st.templates || [];
   const key = st.has_key
-    ? `<p>Saved in your system keychain. Matching with it uses credit from your Claude Console account.</p>
+    ? `<p>Saved securely on this computer. Matching with it uses credit from your Claude Console account.</p>
        <div><button class="btn secondary sm" data-act="remove-key">Remove key</button></div>`
     : `<p>No key saved, so CV Builder uses the free Claude chat route.</p>
        <div class="row"><input class="input" type="password" id="keyInput" placeholder="sk-ant-..." autocomplete="off" value="${esc(S.keyDraft)}" aria-label="Claude API key"${errAttr("key")}>
