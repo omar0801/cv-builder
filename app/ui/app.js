@@ -628,34 +628,42 @@ function keepEvidence(t, m = S.material) {
 function useMatch(t, m) {
   t.words = wordsOf(t, m);
   Object.assign(S.A, { t: keepEvidence(t, m), stale: markOf(m) !== markOf(S.material), adChanged: false, edited: true, unticked: null, skillOrder: null });
-  syncPicks(); appStep("match");
+  syncPicks(S.A, false); appStep("match");
 }
 
 // Picks are places in a role's achievements. When those are edited, moved or removed, each pick
 // follows its words (t.words, as they were), and one whose words are gone is dropped.
 const wordsOf = (t, m) => Object.fromEntries(Object.keys(t.selection).flatMap((sec) => (m[sec] || []).filter((e) => e.id).map((e) => [e.id, [...e.achievements]])));
-function syncPicks(A = S.A) {
+function syncPicks(A = S.A, live = true) {
   const t = A?.t; if (!t?.selection || !S.material) return;
   const now = wordsOf(t, S.material);
   for (const sel of [...Object.values(t.selection), A.unticked || {}]) for (const id of Object.keys(sel)) {
     if (!now[id]) { delete sel[id]; continue; }
-    const at = newPlaces(t.words?.[id] || now[id], now[id]);
+    const at = newPlaces(t.words?.[id] || now[id], now[id], live);
     sel[id] = sel[id].map((i) => at[i] ?? -1).filter((i, k, all) => i >= 0 && all.indexOf(i) === k);
   }
   t.words = now;
   t.skills = (t.skills || []).filter((x) => S.material.skills.includes(x));
 }
+// Most of the longer line's words are in the other: a line reworded, not another one.
+function alike(a, b) {
+  const [x, y] = [a, b].map((s) => new Set(s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []));
+  return [...x].filter((w) => y.has(w)).length * 2 >= Math.max(x.size, y.size, 1);
+}
 // Where each old line is now (-1: gone): the same words, else the same place, else what is left over in order.
-function newPlaces(old, cur) {
+// Unless `live` (each edit is followed as it is made), those last two only for a line that reads alike:
+// an application opened later must not gain an achievement that was never picked for it.
+function newPlaces(old, cur, live) {
   const tidy = (l) => l.map((x) => x.trim().replace(/\s+/g, " "));
   old = tidy(old); cur = tidy(cur);
   const at = old.map(() => -1), used = new Set();
   const put = (i, j) => { at[i] = j; used.add(j); };
   old.forEach((w, i) => { if (w && cur[i] === w) put(i, i); });
   old.forEach((w, i) => { if (w && at[i] < 0) { const j = cur.findIndex((x, k) => x === w && !used.has(k)); if (j >= 0) put(i, j); } });
-  if (old.length === cur.length) old.forEach((w, i) => { if (at[i] < 0 && !used.has(i)) put(i, i); });
+  if (old.length === cur.length) old.forEach((w, i) => { if (at[i] < 0 && !used.has(i) && (live || alike(w, cur[i]))) put(i, i); });
   const gone = old.map((w, i) => i).filter((i) => at[i] < 0 && old[i]), free = cur.map((x, j) => j).filter((j) => cur[j] && !used.has(j));
-  if (gone.length <= free.length) gone.forEach((i, k) => put(i, free[k]));
+  if (!live) gone.forEach((i) => { const j = free.find((k) => !used.has(k) && alike(old[i], cur[k])); if (j !== undefined) put(i, j); });
+  else if (gone.length <= free.length) gone.forEach((i, k) => put(i, free[k]));
   return at;
 }
 // For Undo: puts the current match's picks back as they are now, along with the material.
@@ -673,7 +681,7 @@ function markOf(m) {
 async function saveMaterial() {
   addDrafts();
   const out = await api("save_material", { material: S.material });
-  S.material = out.material; S.dirty = false; syncPicks();
+  S.material = out.material; S.dirty = false; if (S.status) S.status.material_damaged = false; syncPicks();
   return out;
 }
 // Matching and making a CV work from the saved material, so edits not saved yet are saved first,
@@ -798,7 +806,7 @@ const APP = {
       <aside class="aside">
         ${errorNote()}
         ${oldNote()}
-        ${changed && !S.busy ? `<div class="note warn"><div>${A.edited ? "You changed what\u2019s included" : "Your material changed"} since this CV was made. ${again}</div></div>` : ""}
+        ${changed && !S.busy ? `<div class="note warn"><div>${A.edited && A.adChanged ? "The job ad changed since this CV was made. Match it again for picks that suit it, or keep these picks." : `${A.edited ? "You changed this application" : "Your material changed"} since this CV was made.`} ${again}</div></div>` : ""}
         ${A.t ? `<section class="card">
           <header><h2>Layout</h2></header>
           <p class="hint">Any change here remakes your CV and cover letter.</p>
@@ -886,7 +894,7 @@ function moves(name, i, n, attrs) {
 function setSections(rows) {
   const left = [...rows];
   S.A.order = sectionOrder().map((k) => rows.includes(k) ? left.shift() : k);
-  remember("cvb.order", JSON.stringify(S.A.order)); S.A.tab = "cv";
+  remember("cvb.order", JSON.stringify(S.A.order)); S.A.tab = "cv"; S.A.edited = true;
   render(); return ACTIONS.build();
 }
 function moveIn(list, item, dir) {
@@ -952,7 +960,7 @@ function setPicks(sec, id, order) {
 // existed stored plain text.
 function leftOutNote() {
   const A = S.A;
-  if (!A.onePage || !A.pages) return "";
+  if (!A.onePage || !A.pages || A.edited) return ""; // edited: it is about a CV made before the change
   const items = (A.leftOut || []).map((x) => (typeof x === "string" ? { kind: "achievement", text: x } : x));
   const count = (kind, one, many) => { const k = items.filter((x) => x.kind === kind).length; return k ? `${k} ${k === 1 ? one : many}` : ""; };
   const parts = [count("project", "project", "projects"), count("volunteering", "volunteering role", "volunteering roles"),
@@ -1105,7 +1113,7 @@ function jobReady() {
 }
 
 // A match whose picks and edits are not in a CV yet: leaving it loses work, and a paid call.
-const matchUnsaved = () => !!(S.A?.t && (!S.A.files || S.A.edited));
+const matchUnsaved = () => !!(S.A?.t && (!S.A.files || S.A.edited || S.A.making));
 // Windows: tell the glass window behind the sidebar where the sidebar is (src/backdrop.rs).
 let glassOn = false, glassAt = "";
 function syncGlass() {
@@ -1247,7 +1255,7 @@ const ACTIONS = {
     S.dirty = hasContent(S.material);
     ACTIONS["enter-app"]();
   },
-  "fetch-job": () => run("Getting the ad", async () => { S.A.job = (await api("fetch_job", { url: S.A.link })).text; S.A.prompt = null; S.A.copied = false; S.A.adChanged = !!S.A.t; toast("Ad copied in. Check it is the right job."); }),
+  "fetch-job": () => run("Getting the ad", async () => { S.A.job = (await api("fetch_job", { url: S.A.link })).text; S.A.prompt = null; S.A.copied = false; if (S.A.t) S.A.adChanged = S.A.edited = true; toast("Ad copied in. Check it is the right job."); }),
   match: () => {
     if (!jobReady()) return;
     return run("Claude is matching the ad to your material", async (alive) => {
@@ -1281,14 +1289,16 @@ const ACTIONS = {
     return run(S.A.onePage ? "Making your CV and fitting it on one page" : "Making your CV and cover letter", async () => {
       await savedFirst(); S.A.t.made = markOf(S.material);
       const was = { edited: S.A.edited, stale: S.A.stale };
+      S.A.making = was.edited; // not in a saved CV until this is done: closing now must still ask
       S.A.edited = S.A.stale = false; // from here on, a change is one this CV does not have
       const out = await api("build_documents", { ...appArgs(), job_link: S.A.link, tailored: S.A.t, folder: S.A.old === "old" ? null : S.A.folder, created: S.A.old === "old" ? null : S.A.created, // an old one keeps its own documents
-                                                  
                                                    template: S.A.template || S.status?.template, one_page: !!S.A.onePage,
                                                    hide: S.A.hide || [], order: sectionOrder() })
-        .catch((e) => { S.A.edited ||= was.edited; S.A.stale ||= was.stale; throw e; });
+        .catch((e) => { S.A.edited ||= was.edited; S.A.stale ||= was.stale; throw e; })
+        .finally(() => { S.A.making = false; });
       Object.assign(S.A, { folder: out.folder, files: out.files, ats: out.ats, pages: out.pages, created: out.created,
                            leftOut: out.left_out || [], compact: !!out.compact, missing: [], old: null });
+      if (!out.files.letter) S.A.tab = "cv"; // made without one this time
       say(`Done: ${plural(out.pages.cv.length, "page")}`);
       await refreshApps();
       if (S.A.step !== "docs") { S.A.tab = "cv"; appStep("docs"); } // else a layout change: stay where the user is
@@ -1308,7 +1318,7 @@ const ACTIONS = {
   "reset-sections": () => {
     const A = S.A;
     const set = (order, hide) => {
-      Object.assign(A, { order, hide, tab: "cv" });
+      Object.assign(A, { order, hide, tab: "cv", edited: true });
       remember("cvb.order", order && JSON.stringify(order)); remember("cvb.hide", hide.length ? JSON.stringify(hide) : null);
       render("[data-act-change=section]:not([disabled])"); return ACTIONS.build();
     };
@@ -1362,7 +1372,10 @@ const ACTIONS = {
     S.zoom = el.dataset.to === "fit" ? 1 : ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i + (el.dataset.to === "in" ? 1 : -1)))];
     render(el.closest ? `[data-act=zoom][data-to=${el.dataset.to}]` : undefined); // by shortcut, focus stays where it was
   },
-  reload: () => location.reload(),
+  reload: async () => { // My material was damaged: is it back?
+    if (!(await api("status")).has_material) { toast("It still cannot be read."); return; }
+    if (await mayReplace("replaced by your saved material")) location.reload();
+  },
   settings: () => openSettings(),
   "settings-close": () => settingsDlg?.close(),
   "rename-app": (el) => renameApp(el.dataset.folder),
@@ -1381,6 +1394,7 @@ const ACTIONS = {
   "open-app": async (el) => {
     clearToast();
     if (S.A?.folder === el.dataset.folder && (S.screen === "new" || matchUnsaved())) { S.screen = "new"; render(); return; } // back to it, edits and all
+    if (S.busy) { toast("Wait for this to finish first."); return; }
     if (!(await leaveMatch())) return;
     return openApp(el.dataset.folder);
   },
@@ -1400,7 +1414,7 @@ const openApp = (folder) => run("Opening the application", async () => {
               folder: rec.folder, files: rec.files, missing: rec.missing || [], ats: rec.ats, pages: rec.pages, created: rec.created, template: rec.template || "classic", step: "docs",
               onePage: !!rec.one_page, leftOut: rec.left_out || [], compact: !!rec.compact, hide: rec.hide || [], order: rec.order || USUAL,
               reopened: true, stale: !!rec.tailored.made && rec.tailored.made !== markOf(S.material) };
-      syncPicks();
+      syncPicks(S.A, false);
     } else {
       S.A = { ...newApp(), company: rec.company || "", role: rec.role || "", link: rec.job_link || "", job: rec.job_description || "",
               folder: rec.folder, files: rec.files, pages: rec.pages, created: rec.created, old: rec.damaged ? "damaged" : "old" };
@@ -1463,7 +1477,7 @@ document.addEventListener("input", (ev) => {
   }
   if (el.dataset.app) {
     const k = el.dataset.app; S.A[k] = el.value; S.A.prompt = null;
-    if (k === "job" && S.A.t) S.A.adChanged = true;
+    if (S.A.t) { S.A.edited = true; if (k === "job") S.A.adChanged = true; } // the letter names the company, and the record keeps them all
     if (S.A.copied) { S.A.copied = false; refreshFoot(); } // the copied prompt no longer matches
     if (k === "link") { const b = $("[data-act=fetch-job]"); if (b) b.disabled = !el.value.trim(); }
     if (k === "company" || k === "role") {
@@ -1497,15 +1511,15 @@ document.addEventListener("change", (ev) => {
     if (pressed) document.addEventListener("pointerup", () => setTimeout(tidy), { once: true }); else setTimeout(tidy);
   }
   if (el.name === "tpl") { S.template = el.value; render(`input[name=tpl][value="${el.value}"]`); }
-  if (el.dataset.actChange === "doc-tpl") { S.A.template = el.value; return ACTIONS.build(); }
+  if (el.dataset.actChange === "doc-tpl") { S.A.template = el.value; S.A.edited = true; return ACTIONS.build(); }
   if (el.dataset.actChange === "section") {
     const hide = new Set(S.A.hide || []); el.checked ? hide.delete(el.value) : hide.add(el.value);
-    S.A.hide = [...hide]; remember("cvb.hide", JSON.stringify(S.A.hide)); S.A.tab = "cv";
+    S.A.hide = [...hide]; remember("cvb.hide", JSON.stringify(S.A.hide)); S.A.tab = "cv"; S.A.edited = true;
     return ACTIONS.build();
   }
   if (el.dataset.actChange === "one-page") {
-    S.A.onePage = el.checked; remember("cvb.onePage", el.checked ? "1" : "0");
-    return S.A.step === "docs" ? ACTIONS.build() : undefined;
+    S.A.onePage = el.checked; S.A.edited = true; remember("cvb.onePage", el.checked ? "1" : "0");
+    return S.A.step === "docs" ? ACTIONS.build() : syncUnsaved();
   }
   if (el.name === "route") { (S.mode === "setup" ? S : S.A).route = el.value; S.route = el.value; S.error = null; if (S.mode === "setup" && S.file) S.read = false; render(); }
   if (el.id === "fileInput") loadFile(el.files[0]);
@@ -1721,6 +1735,7 @@ function refreshSettings(focusSel) {
     const demo = new URLSearchParams(location.search).get("demo");
     if (demo) {
       Object.assign(S, await api("demo_state", { step: demo }));
+      if (S.A) S.A = { ...newApp(), ...S.A };
       if (S.mode === "app") await refreshApps();
     } else if (S.status.has_material) {
       S.material = (await api("load_material")).material;
