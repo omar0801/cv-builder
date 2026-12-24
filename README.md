@@ -2,7 +2,7 @@
 
 A desktop app for Windows and Mac that makes a tailored, ATS-friendly CV and cover letter for each job you apply to.
 
-You set up once: import your old CV (PDF or Word), check what was read, and add the roles, projects and achievements that never fitted on one page. For each job, paste the ad or its link. Claude matches it to your material, you untick anything you'd rather leave out, and the app typesets the CV and letter in one of five templates (Classic, Clean, Banking, Modern, Formal). An ATS check shows how a machine reads the result, and every application is saved.
+You set up once: import your old CV (PDF or Word), check what was read, and add the roles, projects, volunteering and achievements that never fitted on one page. It suits any kind of work, and people with no paid work yet. For each job, paste the ad or its link. Claude matches it to your material, you untick anything you'd rather leave out, and the app typesets the CV and letter in one of five templates (Classic, Clean, Banking, Modern, Formal). Sections and achievements can be dragged into another order, and sections left off. An ATS check shows how a machine reads the result, and every application is saved.
 
 The app is written in Rust ([Tauri](https://tauri.app)) with an HTML interface. It bundles [Tectonic](https://tectonic-typesetting.github.io) for LaTeX and [PDFium](https://pdfium.googlesource.com/pdfium/) for reading PDFs, so there is nothing else to install.
 

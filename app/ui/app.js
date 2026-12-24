@@ -74,7 +74,7 @@ function emptyMaterial() {
   return { details: { name: "", email: "", phone: "", location: "", links: [] }, experience: [], education: [], projects: [],
            volunteering: [], ...Object.fromEntries(Object.keys(LISTS).map((k) => [k, []])), flags: [] };
 }
-const newEntry = () => ({ title: "", organisation: "", location: "", start: "", end: "", achievements: [""] });
+const newEntry = () => ({ id: Math.random().toString(16).slice(2, 10).padEnd(8, "0"), title: "", organisation: "", location: "", start: "", end: "", achievements: [""] });
 const findEntry = (sec, id) => (S.material[sec] || []).find((e) => e.id === id);
 const when = (iso) => { try { return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }); } catch { return ""; } };
 
@@ -598,33 +598,60 @@ const SCREENS = {
 
 const STATUS = { met: ["Met", "ok"], partial: ["Partly", "part"], missing: ["Missing", "miss"] };
 
-function evidenceText(ev) {
-  if (LISTS[ev.section]) return S.material[ev.section][ev.index] || "";
-  const e = findEntry(ev.section, ev.entry);
+function evidenceText(ev, m) {
+  if (LISTS[ev.section]) return m[ev.section][ev.index] || "";
+  const e = (m[ev.section] || []).find((x) => x.id === ev.entry);
   if (!e) return "";
   return ev.index == null ? e.title : e.achievements[ev.index] || e.title;
 }
 
 // Keep each requirement's evidence as words: material can be reordered or removed later, and
 // evidence names its place in it.
-function keepEvidence(t) {
-  for (const r of t?.requirements || []) r.shown ??= (r.evidence || []).map(evidenceText).filter(Boolean)[0] || "";
+function keepEvidence(t, m = S.material) {
+  for (const r of t?.requirements || []) r.shown ??= (r.evidence || []).map((ev) => evidenceText(ev, m)).filter(Boolean)[0] || "";
   return t;
+}
+
+// A new match, made from the material `m`. My material may have been edited since, so the picks
+// are carried over to it as it is now.
+function useMatch(t, m) {
+  t.words = wordsOf(t, m);
+  Object.assign(S.A, { t: keepEvidence(t, m), stale: markOf(m) !== markOf(S.material), adChanged: false, edited: true, unticked: null });
+  syncPicks(); appStep("match");
 }
 
 // Picks are places in a role's achievements. When those are edited, moved or removed, each pick
 // follows its words (t.words, as they were), and one whose words are gone is dropped.
+const wordsOf = (t, m) => Object.fromEntries(Object.keys(t.selection).flatMap((sec) => (m[sec] || []).filter((e) => e.id).map((e) => [e.id, [...e.achievements]])));
 function syncPicks(A = S.A) {
   const t = A?.t; if (!t?.selection || !S.material) return;
-  const now = Object.fromEntries(Object.keys(t.selection).flatMap((sec) => (S.material[sec] || []).filter((e) => e.id).map((e) => [e.id, [...e.achievements]])));
+  const now = wordsOf(t, S.material);
   for (const sel of [...Object.values(t.selection), A.unticked || {}]) for (const id of Object.keys(sel)) {
-    const cur = now[id], old = t.words?.[id];
-    if (!cur) { delete sel[id]; continue; }
-    const place = (i) => !old || (old.length === cur.length && (old[i] === cur[i] || !cur.includes(old[i]))) ? i : cur.indexOf(old[i]);
-    sel[id] = sel[id].map(place).filter((i, k, all) => i >= 0 && i < cur.length && all.indexOf(i) === k);
+    if (!now[id]) { delete sel[id]; continue; }
+    const at = newPlaces(t.words?.[id] || now[id], now[id]);
+    sel[id] = sel[id].map((i) => at[i] ?? -1).filter((i, k, all) => i >= 0 && all.indexOf(i) === k);
   }
   t.words = now;
   t.skills = (t.skills || []).filter((x) => S.material.skills.includes(x));
+}
+// Where each old line is now (-1: gone): the same words, else the same place, else what is left over in order.
+function newPlaces(old, cur) {
+  const tidy = (l) => l.map((x) => x.trim().replace(/\s+/g, " "));
+  old = tidy(old); cur = tidy(cur);
+  const at = old.map(() => -1), used = new Set();
+  const put = (i, j) => { at[i] = j; used.add(j); };
+  old.forEach((w, i) => { if (w && cur[i] === w) put(i, i); });
+  old.forEach((w, i) => { if (w && at[i] < 0) { const j = cur.findIndex((x, k) => x === w && !used.has(k)); if (j >= 0) put(i, j); } });
+  if (old.length === cur.length) old.forEach((w, i) => { if (at[i] < 0 && !used.has(i)) put(i, i); });
+  const gone = old.map((w, i) => i).filter((i) => at[i] < 0 && old[i]), free = cur.map((x, j) => j).filter((j) => cur[j] && !used.has(j));
+  if (gone.length <= free.length) gone.forEach((i, k) => put(i, free[k]));
+  return at;
+}
+// For Undo: puts the current match's picks back as they are now, along with the material.
+function picksNow() {
+  const A = S.A; if (!A?.t) return () => {};
+  const was = JSON.stringify([A.t.selection, A.t.skills, A.t.words, A.unticked || null]);
+  return () => { if (S.A === A && A.t) [A.t.selection, A.t.skills, A.t.words, A.unticked] = JSON.parse(was); };
 }
 // A short mark of the material a CV was made from, to tell later whether it has changed.
 function markOf(m) {
@@ -832,7 +859,7 @@ function moveIn(list, item, dir) {
   [out[at], out[to]] = [out[to], out[at]]; return out;
 }
 
-let pressed = false;
+let pressed = false, pendingTidy = null;
 document.addEventListener("pointerdown", () => { pressed = true; }, true);
 for (const t of ["pointerup", "pointercancel"]) document.addEventListener(t, () => { pressed = false; }, true);
 
@@ -867,7 +894,8 @@ function endDrag(keep) {
   const order = [...d.list.querySelectorAll(":scope > [data-sort]")].map((x) => x.dataset.sort);
   const list = d.list.dataset;
   if (list.sortable === "sections") { if (String(order) !== String(sectionOrder().filter(onCv))) setSections(order); }
-  else if (list.sortable === "items") { const was = S.material[list.key]; if (order.some((x, i) => +x !== i)) { S.material[list.key] = order.map((i) => was[i]); editedMaterial(); d.redraw = true; } }
+  // An item typed just before the drag is not among the rows yet: it goes last.
+  else if (list.sortable === "items") { const was = S.material[list.key]; if (order.some((x, i) => +x !== i)) { S.material[list.key] = [...order.map((i) => was[i]), ...was.slice(order.length)]; editedMaterial(); d.redraw = true; } }
   else setPicks(list.sec, list.id, order.map(Number));
   if (d.redraw) render();
 }
@@ -938,6 +966,8 @@ const ZOOMS = [0.6, 0.8, 1, 1.25, 1.5, 2];
 // The focused control as a selector, so a re-render can put keyboard focus back on it.
 function focusedSelector(el = document.activeElement) {
   if (!el || el === document.body || !$("#root").contains(el)) return null;
+  if (el.id) return `#${el.id}`;
+  if ("links" in el.dataset) return "[data-links]";
   if (el.type === "radio") return `input[name="${el.name}"][value="${el.value}"]`;
   for (const k of ["actChange", "act", "app", "path", "chip", "t"]) {
     if (!el.dataset?.[k]) continue;
@@ -1116,18 +1146,18 @@ const ACTIONS = {
   "add-ach": (el) => { const { sec, i } = el.dataset; S.material[sec][i].achievements.push(""); editedMaterial(); render(`[data-path="${sec}.${i}.achievements.${S.material[sec][i].achievements.length - 1}"]`); },
   // Removals can be undone from the toast; nothing is final until Save in any case.
   "del-ach": (el) => {
-    const { sec, i, j } = el.dataset; const list = S.material[sec][i].achievements; const gone = list.splice(+j, 1)[0];
+    const { sec, i, j } = el.dataset; const list = S.material[sec][i].achievements; const picks = picksNow(); const gone = list.splice(+j, 1)[0];
     editedMaterial(); render();
-    if (gone.trim()) toast(`Removed the ${SECTION[sec].ach}`, () => { list.splice(+j, 0, gone); editedMaterial(); render(`[data-path="${sec}.${i}.achievements.${j}"]`); });
+    if (gone.trim()) toast(`Removed the ${SECTION[sec].ach}`, () => { list.splice(+j, 0, gone); picks(); editedMaterial(); render(`[data-path="${sec}.${i}.achievements.${j}"]`); });
   },
   "add-entry": (el) => { const { sec } = el.dataset; S.material[sec].push(newEntry()); editedMaterial(); render(`[data-path="${sec}.${S.material[sec].length - 1}.title"]`); },
   "del-entry": (el) => {
-    const { sec, i } = el.dataset; const gone = S.material[sec].splice(+i, 1)[0]; editedMaterial(); render();
-    toast(`Removed ${gone.title || `the ${SECTION[sec].one}`}`, () => { S.material[sec].splice(+i, 0, gone); editedMaterial(); render(`[data-path="${sec}.${i}.title"]`); });
+    const { sec, i } = el.dataset; const picks = picksNow(); const gone = S.material[sec].splice(+i, 1)[0]; editedMaterial(); render();
+    toast(`Removed ${gone.title || `the ${SECTION[sec].one}`}`, () => { S.material[sec].splice(+i, 0, gone); picks(); editedMaterial(); render(`[data-path="${sec}.${i}.title"]`); });
   },
   "del-chip": (el) => {
-    const { key, i } = el.dataset; const gone = S.material[key].splice(+i, 1)[0]; editedMaterial(); render(`[data-chip="${key}"]`);
-    if (gone.trim()) toast(`Removed ${gone}`, () => { S.material[key].splice(+i, 0, gone); editedMaterial(); render(`[data-chip="${key}"]`); });
+    const { key, i } = el.dataset; const picks = picksNow(); const gone = S.material[key].splice(+i, 1)[0]; editedMaterial(); render(`[data-chip="${key}"]`);
+    if (gone.trim()) toast(`Removed ${gone}`, () => { S.material[key].splice(+i, 0, gone); picks(); editedMaterial(); render(`[data-chip="${key}"]`); });
   },
   "move-item": (el) => {
     const { key, i, dir } = el.dataset; const list = S.material[key], to = +i + +dir;
@@ -1136,6 +1166,7 @@ const ACTIONS = {
     render(`[data-act="move-item"][data-key="${key}"][data-i="${to}"][data-dir="${dir}"]`);
   },
   jump: (el) => {
+    pendingTidy?.(); // first, or its redraw would stop the scroll
     const t = $(`#${el.dataset.to}`); if (!t) return;
     t.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     t.setAttribute("tabindex", "-1"); t.focus({ preventScroll: true });
@@ -1170,17 +1201,17 @@ const ACTIONS = {
   match: () => {
     if (!jobReady()) return;
     return run("Claude is matching the ad to your material", async (alive) => {
-      await savedFirst(); const t = await api("tailor_with_key", appArgs()); if (!alive()) return;
-      S.A.t = keepEvidence(t); S.A.stale = S.A.adChanged = false; S.A.edited = true; S.A.unticked = null; syncPicks(); appStep("match");
+      await savedFirst(); const m = JSON.parse(JSON.stringify(S.material));
+      const t = await api("tailor_with_key", appArgs()); if (alive()) useMatch(t, m);
     }, { cancel: true });
   },
-  "copy-match": () => { if (jobReady()) copyPrompt(async () => { await savedFirst(); return (await api("tailor_prompt", appArgs())).prompt; }, S.A); },
+  "copy-match": () => { if (jobReady()) copyPrompt(async () => { await savedFirst(); S.A.sent = JSON.parse(JSON.stringify(S.material)); return (await api("tailor_prompt", appArgs())).prompt; }, S.A); },
   "read-match": () => {
     if (!jobReady()) return;
     const reply = $("#replyInput").value.trim();
     if (!reply) { fieldProblem("reply", "Paste Claude's reply into the box first.", "#replyInput"); return; }
     S.A.reply = reply;
-    return run("Reading Claude's reply", async () => { S.A.t = keepEvidence(await api("parse_tailor_reply", { reply })); S.A.stale = S.A.adChanged = false; S.A.edited = true; S.A.unticked = null; syncPicks(); appStep("match"); }, { field: "reply" });
+    return run("Reading Claude's reply", async () => { const m = S.A.sent || (await api("load_material")).material; useMatch(await api("parse_tailor_reply", { reply, material: m }), m); }, { field: "reply" });
   },
   "toggle-skill": (el) => {
     const s = el.dataset.skill; const list = S.A.t.skills; const i = list.indexOf(s);
@@ -1192,11 +1223,14 @@ const ACTIONS = {
     if (!S.A.company.trim()) { S.error = "Add the company name on the Job step first."; render(); return; }
     return run(S.A.onePage ? "Making your CV and fitting it on one page" : "Making your CV and cover letter", async () => {
       await savedFirst(); S.A.t.made = markOf(S.material);
+      const was = { edited: S.A.edited, stale: S.A.stale };
+      S.A.edited = S.A.stale = false; // from here on, a change is one this CV does not have
       const out = await api("build_documents", { ...appArgs(), job_link: S.A.link, tailored: S.A.t, folder: S.A.folder, created: S.A.created,
                                                    template: S.A.template || S.status?.template, one_page: !!S.A.onePage,
-                                                   hide: S.A.hide || [], order: sectionOrder() });
+                                                   hide: S.A.hide || [], order: sectionOrder() })
+        .catch((e) => { S.A.edited ||= was.edited; S.A.stale ||= was.stale; throw e; });
       Object.assign(S.A, { folder: out.folder, files: out.files, ats: out.ats, pages: out.pages, created: out.created,
-                           leftOut: out.left_out || [], compact: !!out.compact, edited: false, stale: false });
+                           leftOut: out.left_out || [], compact: !!out.compact });
       say(`Done: ${plural(out.pages.cv.length, "page")}`);
       await refreshApps();
       if (S.A.step !== "docs") { S.A.tab = "cv"; appStep("docs"); } // else a layout change: stay where the user is
@@ -1362,9 +1396,16 @@ document.addEventListener("change", (ev) => {
   // Leaving a list's box adds what is in it, and leaving an emptied row removes it. The list is
   // drawn again only once the press that moved the focus is over, so that press still lands.
   if (el.dataset.chip || el.dataset.item) {
-    addDrafts();
-    const key = el.dataset.item;
-    const tidy = () => { for (const k of ROW_LISTS) S.material[k] = S.material[k].filter((s) => s.trim()); render(); if (document.activeElement === document.body && key) $(`[data-chip="${key}"]`)?.focus(); };
+    const added = addDrafts(), key = el.dataset.item;
+    const tidy = () => {
+      if (pendingTidy !== tidy) return;
+      pendingTidy = null;
+      const blank = ROW_LISTS.filter((k) => S.material[k].some((s) => !s.trim()));
+      if (!added && !blank.length) return;
+      for (const k of blank) S.material[k] = S.material[k].filter((s) => s.trim());
+      render(); if (document.activeElement === document.body && key) $(`[data-chip="${key}"]`)?.focus();
+    };
+    pendingTidy = tidy;
     if (pressed) document.addEventListener("pointerup", () => setTimeout(tidy), { once: true }); else setTimeout(tidy);
   }
   if (el.name === "tpl") { S.template = el.value; render(`input[name=tpl][value="${el.value}"]`); }

@@ -68,7 +68,14 @@ fn handle_sync(cmd: &str, args: &Value) -> Result<Value> {
             let m = saved_material()?;
             Ok(json!({"prompt": tailor::chat_prompt(arg(args, "company"), arg(args, "role"), arg(args, "job_text"), &m)?}))
         }
-        "parse_tailor_reply" => tailor::parse_chat_reply(arg(args, "reply"), &saved_material()?),
+        "parse_tailor_reply" => {
+            // The material the copied prompt held, when the window still has it: it may have changed since.
+            let m = match args.get("material").filter(|m| m.is_object()) {
+                Some(m) => material::normalise(m),
+                None => saved_material()?,
+            };
+            tailor::parse_chat_reply(arg(args, "reply"), &m)
+        }
         "build_documents" => build_documents(args),
         "list_applications" => Ok(Value::Array(jobs::list_applications())),
         "load_application" => load_application(args),

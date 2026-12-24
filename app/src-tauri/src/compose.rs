@@ -254,7 +254,7 @@ fn entries(list: Option<&Value>, picks: Option<&Value>, inline: bool, swap: bool
         if !chosen.is_empty() && inline {
             out.push(format!(r"\cvdetail{{{}}}", esc(&chosen.join("; "))));
         } else if !chosen.is_empty() {
-            let items: String = chosen.iter().map(|a| format!(r"\item {}", esc(a))).collect();
+            let items: String = chosen.iter().map(|a| format!(r"\item{{}} {}", esc(a))).collect();
             out.push(format!(r"\begin{{itemize}}{items}\end{{itemize}}"));
         }
     }
@@ -426,7 +426,7 @@ pub fn cv_tex_with(m: &Value, sel: &Value, summary: &str, skills: &[String], t: 
             // One to a line: titles are long and often hold commas.
             "awards" | "publications" => match strs(m, key) {
                 items if items.is_empty() => vec![],
-                items => vec![format!(r"\begin{{itemize}}{}\end{{itemize}}", items.iter().map(|x| format!(r"\item {}", esc(x))).collect::<String>())],
+                items => vec![format!(r"\begin{{itemize}}{}\end{{itemize}}", items.iter().map(|x| format!(r"\item{{}} {}", esc(x))).collect::<String>())],
             },
             _ => joined(&strs(m, key)),
         };
@@ -593,7 +593,7 @@ mod tests {
         let seen: Vec<usize> = ["Summary", "Education", "Interests", "Experience", "Awards", "Publications"].map(|h| at(h).unwrap_or_else(|| panic!("no {h}"))).to_vec();
         assert!(at("Skills").is_none(), "hidden");
         assert!(seen.is_sorted(), "{seen:?}"); // Experience is there: it cannot be hidden
-        assert!(tex.contains(r"\item Poem, in Verse \& Voice, 2025") && tex.contains("Football, Baking"));
+        assert!(tex.contains(r"\item{} Poem, in Verse \& Voice, 2025") && tex.contains("Football, Baking"));
     }
 
     #[test]
