@@ -324,7 +324,9 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
   .prev { max-height: 560px; }
   /* The original CV, and the list of sections, are only useful beside the fields. */
   .wrap.beside { grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; }
-  .wrap.has-index { grid-template-columns: minmax(0, 1fr) 200px; }
+  .wrap.has-index { grid-template-columns: minmax(0, 1fr) 224px; }
+  .has-index .to-check { margin-left: auto; }
+  .has-index .to-check + .cnt { display: none; }
   .wrap.beside > .aside { position: sticky; top: 32px; }
   .wrap.beside .prev { max-height: calc(100vh - var(--head-h) - var(--foot-h) - 64px); }
   .has-index .index > p { display: none; }
@@ -430,7 +432,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .note .btn.quiet, .hint .btn.quiet, .route-line .btn.quiet { padding: 0; } /* in a sentence: it lines up when it wraps */
 .seg { display: flex; gap: 2px; padding: 2px; background: var(--fill); border-radius: var(--radius-sm); }
 .seg button, .prev > header > .muted { white-space: nowrap; }
-.seg button { border: 0; background: transparent; padding: 3px 12px; font-size: 13px; font-weight: 500; color: var(--ink-4); border-radius: var(--radius-in); }
+.seg button { border: 0; background: transparent; padding: 3px 12px; font-size: 13px; font-weight: 500; color: var(--ink-3); border-radius: var(--radius-in); }
 .seg button.on { color: var(--ink); background: var(--thumb); box-shadow: var(--thumb-shadow); }
 .seg button.on:focus-visible, .theme button[aria-pressed="true"]:focus-visible { box-shadow: var(--ring); }
 .seg button[disabled] { opacity: .45; cursor: not-allowed; }
@@ -501,7 +503,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .head, .side .brand { user-select: none; -webkit-user-select: none; }
 /* ---- theme switch ---- */
 .theme { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-sm); background: var(--fill); }
-.theme button { border: 0; background: transparent; padding: 3px 9px; font-size: 12.5px; font-weight: 500; color: var(--ink-4); border-radius: var(--radius-in); transition: background .15s, color .15s; }
+.theme button { border: 0; background: transparent; padding: 3px 9px; font-size: 12.5px; font-weight: 500; color: var(--ink-3); border-radius: var(--radius-in); transition: background .15s, color .15s; }
 .theme button:hover { color: var(--ink); }
 .theme button[aria-pressed="true"] { background: var(--thumb); color: var(--ink); box-shadow: var(--thumb-shadow); }
 .side .theme { margin: auto 10px 0; align-self: flex-start; }
@@ -551,7 +553,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .index a:hover { background: var(--sunken); color: var(--ink); }
 .index a:focus-visible { box-shadow: var(--ring); }
 .index .cnt { margin-left: auto; font-size: 12px; color: var(--ink-4); font-variant-numeric: tabular-nums; }
-.to-check { font-size: 12px; font-weight: 500; color: var(--warn-ink); }
+.to-check { font-size: 12px; font-weight: 500; color: var(--warn-ink); white-space: nowrap; }
 .sum { margin: 0; display: grid; gap: 10px; }
 .sum div { display: grid; gap: 2px; }
 .sum dt { font-size: 12px; color: var(--ink-4); font-weight: 500; }
