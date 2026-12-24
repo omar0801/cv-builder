@@ -94,7 +94,7 @@ pub const TEMPLATES: [Template; 5] = [
     Template {
         id: "banking",
         org_first: false,
-        name: "Banking",
+        name: "Centred",
         blurb: "A large centred name and headings in blue with a rule. Formal, with a little colour.",
         credit: "Based on the banking style of moderncv by Xavier Danaux and the moderncv maintainers (LaTeX Project Public License 1.3c).",
         size: "11pt",

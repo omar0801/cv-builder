@@ -152,7 +152,8 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .choice:has(input:checked) { box-shadow: 0 0 0 1px var(--accent); }
 .choice:has(input:focus-visible) { box-shadow: 0 0 0 1px var(--accent), var(--ring-soft); }
 .choice b { display: block; font-weight: 600; }
-.choice small { display: block; color: var(--ink-3); font-size: 13px; margin-top: 2px; }
+.choice small { display: block; color: var(--ink-3); font-size: 13px; margin-top: 2px; text-wrap: pretty; }
+.tpl-list .choice { background: var(--surface); }
 
 /* ---- notices ---- */
 .note { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; border-radius: var(--radius-sm); padding: 10px 12px; }
@@ -252,6 +253,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .rows .text-del { margin: 0; opacity: 1; }
 .ach li:hover .text-del, .ach li:focus-within .text-del { opacity: 1; }
 .entry-foot { display: flex; justify-content: space-between; align-items: center; }
+.entry-foot > .btn.quiet:first-child { margin-left: -8px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .chip { display: inline-flex; align-items: center; gap: 2px; padding: 3px 3px 3px 10px; border-radius: 999px; box-shadow: 0 0 0 1px var(--line); font-size: 13px; background: var(--surface); }
 .chip { padding-right: 10px; }
@@ -305,6 +307,12 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
   .wrap { grid-template-columns: minmax(0, 1fr); }
   .aside { position: static; }
   .prev { max-height: 560px; }
+  /* The original CV, and the list of sections, are only useful beside the fields. */
+  .wrap.beside { grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; }
+  .wrap.has-index { grid-template-columns: minmax(0, 1fr) 200px; }
+  .wrap.beside > .aside { position: sticky; top: 32px; }
+  .wrap.beside .prev { max-height: calc(100vh - var(--head-h) - var(--foot-h) - 64px); }
+  .has-index .index > p { display: none; }
 }
 .stats b { font-variant-numeric: tabular-nums; }
 .empty-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: -8px; }
@@ -335,10 +343,10 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .side-foot .nav { margin-top: 2px; }
 .nav .cnt { margin-left: auto; font-size: 12px; color: var(--ink-2); background: var(--wash); border-radius: 999px; padding: 0 7px; font-variant-numeric: tabular-nums; }
 .side-h { font-size: 11px; font-weight: 600; color: var(--ink-3); margin: 18px 10px 6px; }
-.nav.sub { flex-direction: column; align-items: flex-start; gap: 0; }
-.nav.sub small { color: var(--ink-2); font-weight: 400; font-size: 11px; }
-.nav.sub.on small { color: #fff; }
-.nav.sub span, .nav.sub small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav:is(.sub, :has(> small)) { flex-direction: column; align-items: flex-start; gap: 0; }
+.nav:is(.sub, :has(> small)) small { color: var(--ink-2); font-weight: 400; font-size: 11px; }
+.nav:is(.sub, :has(> small)).on small { color: #fff; }
+.nav:is(.sub, :has(> small)) span, .nav:is(.sub, :has(> small)) small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .main-col { display: grid; grid-template-rows: auto 1fr auto; min-width: 0; height: 100vh; }
 .app-head .title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .app-head .title h1 { font-size: 15px; font-weight: 600; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -440,7 +448,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
   .prev > header { padding-inline: 14px; }
   .seg button { padding-inline: 10px; }
   .zoom button { padding-inline: 6px; }
-  .zoom [data-to="fit"] { display: none; }
+  .zoom:not(.zoomed) [data-to="fit"] { display: none; }
   .wrap.docs .prev { max-height: calc(100vh - var(--head-h) - var(--foot-h) - 64px); }
 }
 .app-head .title + .acts { margin-left: auto; }
@@ -508,7 +516,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .dialog p { margin: 0 0 20px; color: var(--ink-3); }
 .dialog-acts { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
 .dialog p.field-err { color: var(--bad-ink); margin: 0 0 16px; }
-.dialog-acts .quiet { margin-right: auto; }
+.dialog-acts .quiet { margin: 0 auto 0 -8px; }
 .dialog .btn.primary { background: var(--accent-fill); } /* purple stays with the screen behind */
 @keyframes fade { from { opacity: 0; } }
 :root[data-theme="dark"] .dialog-back { background: rgba(0, 0, 0, .55); }
@@ -527,7 +535,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .index a:hover { background: var(--sunken); color: var(--ink); }
 .index a:focus-visible { box-shadow: var(--ring); }
 .index .cnt { margin-left: auto; font-size: 12px; color: var(--ink-4); font-variant-numeric: tabular-nums; }
-.flag-dot { width: 7px; height: 7px; border-radius: 50%; background: #E8A317; flex: none; }
+.to-check { font-size: 12px; font-weight: 500; color: var(--warn-ink); }
 .sum { margin: 0; display: grid; gap: 10px; }
 .sum div { display: grid; gap: 2px; }
 .sum dt { font-size: 12px; color: var(--ink-4); font-weight: 500; }

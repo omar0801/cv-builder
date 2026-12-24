@@ -95,6 +95,7 @@ async fn whole_application() {
     // Files outside the data folder cannot be opened through the app.
     let outside = handle("open_path", json!({"path": sample.to_string_lossy()})).await.unwrap_err();
     assert!(outside.0.contains("Only files in your CV Builder folder"));
+    assert!(handle("open_site", json!({"site": "https://example.com"})).await.is_err(), "only the named sites open");
 
     // The import path: an uploaded file keeps only its own name.
     let up = handle("read_cv", json!({"name": "../../evil/cv.pdf", "data": base64_of(&sample)})).await.unwrap();

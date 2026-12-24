@@ -80,6 +80,7 @@ fn handle_sync(cmd: &str, args: &Value) -> Result<Value> {
         "list_applications" => Ok(Value::Array(jobs::list_applications())),
         "load_application" => load_application(args),
         "open_path" => open_path(args),
+        "open_site" => open_site(args),
         "delete_application" => delete_application(args),
         "rename_application" => rename_application(args),
         other => user(format!("Unknown command: {other}")),
@@ -386,6 +387,17 @@ fn rename_application(args: &Value) -> Result<Value> {
     write_safely(&path, serde_json::to_string_pretty(&rec).unwrap())
         .map_err(io_err("Could not save the application"))?;
     Ok(json!({"company": company, "role": role}))
+}
+
+/// The two sites the steps send people to, and no others.
+fn open_site(args: &Value) -> Result<Value> {
+    let url = match arg(args, "site") {
+        "chat" => "https://claude.ai/new",
+        "console" => "https://platform.claude.com/",
+        _ => return user("That site cannot be opened from here."),
+    };
+    paths::open_path(Path::new(url));
+    Ok(json!({}))
 }
 
 fn open_path(args: &Value) -> Result<Value> {

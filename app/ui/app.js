@@ -127,7 +127,8 @@ function stepsBar(steps, at, act, reached = (i) => i < at) {
 
 // S.errorAct = {msg, act, label, path}: the button that belongs with that message.
 function errorNote() {
-  const b = S.errorAct?.msg === S.error ? S.errorAct : null;
+  const footHasIt = S.errorAct?.act === "build" && S.A?.step === "docs" && S.A.edited; // Make it again is already the main button
+  const b = S.errorAct?.msg === S.error && !footHasIt ? S.errorAct : null;
   return S.error ? `<div class="note bad" role="alert"><div>${esc(S.error)}${b ? `<div class="note-acts"><button class="btn secondary sm" data-act="${b.act}" data-path="${esc(b.path || "")}">${b.label}</button></div>` : ""}</div></div>` : "";
 }
 
@@ -181,7 +182,7 @@ function setupFrame() {
 // How to get a key, for someone who has never used the Claude Console.
 function keyHelp() {
   return `<details class="how"><summary>How do I get a key?</summary><ol>
-    <li>Sign in, or make an account, at platform.claude.com. This is separate from claude.ai.</li>
+    <li>Sign in, or make an account, at platform.claude.com. This is separate from claude.ai. <button type="button" class="btn secondary sm" data-act="open-site" data-to="console">Open platform.claude.com</button></li>
     <li>Add some credit under Billing. Each read or match uses a little of it.</li>
     <li>Under API keys, make a key, copy it and paste it here.</li></ol></details>`;
 }
@@ -217,7 +218,7 @@ function chatSteps(what, copyAct) {
   return `<ol class="steps-list">
     <li><div>${r.copied ? `<b>Prompt copied.</b> It is a message for Claude, with ${what} and the instructions.<div style="margin-top:8px"><button class="btn secondary" data-act="${copyAct}">Copy again</button></div>`
                        : `<b>Press Copy prompt below.</b> It copies a message for Claude, with ${what} and the instructions.`}</div></li>
-    <li><div><b>Paste it into a new chat at claude.ai</b> and send it. Any plan works, including free.</div></li>
+    <li><div><b>Paste it into a new chat at claude.ai</b> and send it. Any plan works, including free.<div style="margin-top:8px"><button class="btn secondary" data-act="open-site" data-to="chat">Open claude.ai</button></div></div></li>
     <li><div><b>Copy Claude's whole reply and paste it here,</b> then press Read the reply below.
       <textarea class="textarea" id="replyInput" style="margin-top:8px;min-height:110px" placeholder="Paste Claude's reply"${errAttr("reply")}>${esc(r.reply)}</textarea>${fieldErr("reply")}</div></li>
   </ol>`;
@@ -228,7 +229,7 @@ const SETUP = {
     const st = S.status || {};
     const fileCard = S.file ? `
       <section class="card"><div class="file">
-        <div class="grow"><b>${esc(S.file.name)}</b><span class="muted">${S.file.pages.length ? `${plural(S.file.pages.length, "page")}, ` : ""}${S.file.chars.toLocaleString("en-GB")} characters of text found</span></div>
+        <div class="grow"><b>${esc(S.file.name)}</b><span class="muted">${S.file.pages.length ? `${plural(S.file.pages.length, "page")}, ` : ""}${plural(S.file.text.trim().split(/\s+/).length, "word")} found</span></div>
         <button class="btn secondary" data-act="pick">Choose another</button></div></section>` : `
       <label class="drop" id="drop">
         <h2>Drop your current CV here</h2>
@@ -262,7 +263,7 @@ const SETUP = {
 
   review() {
     const n = (S.material.flags || []).length;
-    return `<div class="wrap">
+    return `<div class="wrap beside">
       <div class="col">
         <div class="intro"><h2>${S.scratch ? "Tell us about yourself" : "Check what Claude read from your CV"}</h2>
           <p>${S.scratch ? "Fill in what you can. No paid work yet? Skip that part: projects and volunteering come next." : `From ${esc(S.file?.name || "your CV")}. Compare it with your original and fix anything wrong.`}${n ? ` <b>${plural(n, "thing")} to check</b> ${n > 1 ? "are" : "is"} marked in amber.` : ""}</p></div>
@@ -454,7 +455,7 @@ function materialCounts(m = S.material) {
   return { roles: m.experience.filter((e) => e.title).length, ach, education: m.education.length, ...Object.fromEntries(Object.keys(LISTS).map((k) => [k, m[k].length])), projects: m.projects.length, volunteering: m.volunteering.length };
 }
 
-const COUNTED = [["roles", "role"], ["ach", "achievement"], ["education", "qualification"], ["projects", "project"], ["volunteering", "volunteering role"], ["skills", "skill"], ["certifications", "certification"], ["languages", "language"], ["awards", "award"], ["publications", "publication"]];
+const COUNTED = [["roles", "role"], ["ach", "achievement"], ["education", "qualification"], ["projects", "project"], ["volunteering", "volunteering role"], ["skills", "skill"], ["certifications", "certification"], ["languages", "language"], ["awards", "award"], ["publications", "publication"], ["interests", "interest"]];
 function countsLine(c) {
   const parts = COUNTED.filter(([k]) => c[k]).map(([k, one]) => plural(c[k], one));
   return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0] || "Nothing added yet";
@@ -481,7 +482,7 @@ function materialIndex() {
     ...Object.keys(LISTS).slice(1).map((k) => [`list-${k}`, LISTS[k].title, m[k].length, 0])];
   return `<aside class="aside"><nav class="card index" aria-label="Sections of My material">
     <header><h2>Sections</h2></header>
-    <ul>${rows.map(([id, label, n, f]) => `<li><a href="#${id}" data-act="jump" data-to="${id}"><span>${label}</span>${f ? `<span class="flag-dot"><span class="sr">, ${plural(f, "thing")} to check</span></span>` : ""}${n == null ? "" : `<span class="cnt">${n}</span>`}</a></li>`).join("")}</ul>
+    <ul>${rows.map(([id, label, n, f]) => `<li><a href="#${id}" data-act="jump" data-to="${id}"><span>${label}</span>${f ? `<span class="to-check"><span class="sr">, </span>${f} to check</span>` : ""}${n == null ? "" : `<span class="cnt">${n}</span>`}</a></li>`).join("")}</ul>
     <p class="muted" style="margin:0">${DEPTH_HINT}</p>
   </nav></aside>`;
 }
@@ -544,7 +545,7 @@ function appFrame() {
   return `<div class="shell">
     <nav class="side" aria-label="Main">
       <div class="brand" data-tauri-drag-region></div>
-      ${nav("new", "New application")}
+      ${nav("new", "New application", S.A && !S.A.folder && S.A.company.trim() ? `<small>${esc(S.A.company)}</small>` : "")}
       ${nav("history", "Applications", S.apps.length ? `<span class="cnt">${S.apps.length}</span>` : "")}
       ${nav("material", "My material", S.dirty ? `<span class="cnt">Unsaved</span>` : "")}
       ${recent.length ? `<div class="side-h">Recent</div>${recent.map((a) => `<button class="nav sub${cur(a.folder === open)}" data-act="open-app" data-folder="${esc(a.folder)}"><span>${esc(a.company)}</span><small>${sub(a)}</small></button>`).join("")}` : ""}
@@ -588,10 +589,10 @@ const SCREENS = {
     const shown = S.apps.filter((a) => !q || `${a.company} ${a.role}`.toLowerCase().includes(q));
     const row = (a) => `<tr data-act="open-app" data-folder="${esc(a.folder)}"><td><b>${esc(a.company)}</b></td><td>${esc(a.role)}</td><td class="num">${madeOn(a)}</td>
       <td class="end"><div class="row-acts">
-        <button class="btn quiet sm" data-act="open-file" data-path="${esc(a.folder)}">Show in folder</button>
+        <button class="btn quiet sm" data-act="open-file" data-path="${esc(a.folder)}" aria-label="Show ${esc(a.company)}, ${esc(a.role)} in its folder">Show in folder</button>
         <button class="btn quiet sm" data-act="rename-app" data-folder="${esc(a.folder)}" aria-label="Rename ${esc(a.company)}, ${esc(a.role)}">Rename</button>
         <button class="btn quiet sm subtle" data-act="delete-app" data-folder="${esc(a.folder)}" aria-label="Delete ${esc(a.company)}, ${esc(a.role)}">Delete</button>
-        <button class="btn secondary sm" data-act="open-app" data-folder="${esc(a.folder)}">Open</button></div></td></tr>`;
+        <button class="btn secondary sm" data-act="open-app" data-folder="${esc(a.folder)}" aria-label="Open ${esc(a.company)}, ${esc(a.role)}">Open</button></div></td></tr>`;
     return `<header class="head app-head" data-tauri-drag-region><div class="title" data-tauri-drag-region><h1 data-tauri-drag-region>Applications</h1></div></header>
       <main class="body" id="main" tabindex="-1"><div class="wrap single wide"><div class="col">
         ${errorNote()}
@@ -604,7 +605,7 @@ const SCREENS = {
   },
   material() {
     return `<header class="head app-head" data-tauri-drag-region><div class="title" data-tauri-drag-region><h1 data-tauri-drag-region>My material</h1></div></header>
-      <main class="body" id="main" tabindex="-1"><div class="wrap">
+      <main class="body" id="main" tabindex="-1"><div class="wrap beside has-index">
         <div class="col">
           <div class="intro"><h2>Everything Claude can pick from</h2><p>Claude only uses what is here, for every application. Add anything that might help: the more it can choose from, the closer each CV fits.</p></div>
           ${errorNote()}${looseFlags()}${detailsCard()}${sectionCard("experience")}${sectionCard("education")}${listCard("skills")}
@@ -778,6 +779,7 @@ const APP = {
         ${roleCard("projects", "Projects")}
         ${roleCard("volunteering", "Volunteering")}
         ${off("skills") ? offCard("skills") : !S.material.skills.length ? "" : `<section class="card"><header><h2>Skills</h2><span class="muted">${plural(t.skills.length, "skill")} on the CV</span></header>
+          <p class="hint">Blue skills go on the CV. Press one to add it or leave it off.</p>
           <div class="chips">${S.material.skills.map((s) => `<button class="chip toggle${t.skills.includes(s) ? " on" : ""}" data-act="toggle-skill" data-skill="${esc(s)}" aria-pressed="${t.skills.includes(s)}">${esc(s)}</button>`).join("")}</div></section>`}
         <section class="card"><header><h2>Cover letter</h2><span class="muted">Between \u201cDear Hiring Manager,\u201d and \u201cKind regards\u201d</span></header>
           <textarea class="textarea letter" data-t="cover_letter">${esc(t.cover_letter)}</textarea></section>
@@ -806,19 +808,19 @@ const APP = {
           <button role="tab" aria-selected="${A.tab === "cv"}" class="${A.tab === "cv" ? "on" : ""}" data-act="tab" data-to="cv">CV</button>
           <button role="tab" aria-selected="${A.tab === "letter"}" class="${A.tab === "letter" ? "on" : ""}" data-act="tab" data-to="letter" ${A.files?.letter || A.missing.includes("letter") ? "" : `disabled title="No cover letter was made"`}>Cover letter</button></div>
           <span class="muted">${S.busy ? `<span class="spin"></span>Updating` : pages.length ? plural(pages.length, "page") : ""}</span>
-          ${pages.length ? `<div class="zoom" role="group" aria-label="Zoom">
+          ${pages.length ? `<div class="zoom${z === 1 ? "" : " zoomed"}" role="group" aria-label="Zoom">
             <button data-act="zoom" data-to="out" ${z <= ZOOMS[0] ? "disabled" : ""} title="${IS_MAC ? "\u2318" : "Ctrl"} minus">Smaller</button>
-            <button data-act="zoom" data-to="fit" aria-label="Fit to width" title="${IS_MAC ? "\u2318" : "Ctrl"} 0"><span class="tnum">${Math.round(z * 100)}%</span></button>
+            <button data-act="zoom" data-to="fit" aria-label="${Math.round(z * 100)}%, fit to width" title="${IS_MAC ? "\u2318" : "Ctrl"} 0"><span class="tnum">${Math.round(z * 100)}%</span></button>
             <button data-act="zoom" data-to="in" ${z >= ZOOMS[ZOOMS.length - 1] ? "disabled" : ""} title="${IS_MAC ? "\u2318" : "Ctrl"} plus">Larger</button></div>` : ""}</header>
         <div class="pages${z === 1 ? " fit" : ""}" style="--zoom:${z}">${pages.map((p, i) => `<img alt="Page ${i + 1}" src="data:image/png;base64,${p}">`).join("") || (S.busy ? "" : `<div class="no-page">${none}</div>`)}</div>
       </section>
       <aside class="aside">
         ${errorNote()}
         ${oldNote()}
-        ${changed && !S.busy && !(S.errorAct?.act === "build" && S.errorAct.msg === S.error) ? `<div class="note warn"><div>${A.edited && A.adChanged ? "The job ad changed since this CV was made. Match it again for picks that suit it, or keep these picks and make it again." : A.edited ? "You changed this application since this CV was made." : `Your material changed since this CV was made. If you have sent it, you may want to keep it: making it again replaces it.<div class="note-acts"><button class="btn secondary sm" data-act="build">Make it again</button></div>`}</div></div>` : ""}
+        ${changed && !S.busy && !(S.errorAct?.act === "build" && S.errorAct.msg === S.error) ? `<div class="note warn"><div>${A.edited && A.adChanged ? "The job ad changed since this CV was made. Match it again for picks that suit it, or keep these picks and make it again." : A.edited ? `You changed this application since this CV was made.${A.reopened ? " Making it again replaces it." : ""}` : `Your material changed since this CV was made. If you have sent it, you may want to keep it: making it again replaces it.<div class="note-acts"><button class="btn secondary sm" data-act="build">Make it again</button></div>`}</div></div>` : ""}
         ${A.t ? `<section class="card">
           <header><h2>Layout</h2></header>
-          <p class="hint">Any change here remakes your ${both}.</p>
+          <p class="hint">${A.reopened ? `Any change here replaces the ${both} in this folder. Copy ${both === "CV" ? "it" : "them"} first if you have sent ${both === "CV" ? "it" : "them"}.` : `Any change here remakes your ${both}.`}</p>
           <label class="pick-row"><span>Template</span>
             <select class="input" data-act-change="doc-tpl">${(S.status?.templates || []).map((t) => `<option value="${esc(t.id)}" ${t.id === (A.template || S.status.template) ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>
           ${onePageCheck()}
@@ -1201,7 +1203,10 @@ const ACTIONS = {
   "enter-app": async () => { S.mode = "app"; S.screen = "new"; S.A = newApp(); await refreshApps(); render("[data-app=company]"); },
   // material editing
   "route-switch": (el) => { const r = S.mode === "setup" ? S : S.A; r.route = S.route = el.dataset.to; S.error = null; render(`[data-act=route-switch]`); },
-  "add-ach": (el) => { const { sec, i } = el.dataset; S.material[sec][i].achievements.push(""); editedMaterial(); render(`[data-path="${sec}.${i}.achievements.${S.material[sec][i].achievements.length - 1}"]`); },
+  "add-ach": (el) => { // at the end, or below line `at`
+    const { sec, i, at } = el.dataset, list = S.material[sec][i].achievements, j = at === undefined ? list.length : +at + 1;
+    list.splice(j, 0, ""); editedMaterial(); render(`[data-path="${sec}.${i}.achievements.${j}"]`);
+  },
   // Removals can be undone from the toast; nothing is final until Save in any case.
   "del-ach": (el) => {
     const { sec, i, j } = el.dataset; const list = S.material[sec][i].achievements; const picks = picksNow(); const gone = list.splice(+j, 1)[0];
@@ -1382,6 +1387,7 @@ const ACTIONS = {
     S.zoom = el.dataset.to === "fit" ? 1 : ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i + (el.dataset.to === "in" ? 1 : -1)))];
     render(el.closest ? `[data-act=zoom][data-to=${el.dataset.to}]` : undefined); // by shortcut, focus stays where it was
   },
+  "open-site": (el) => api("open_site", { site: el.dataset.to }).catch((e) => toast(e.message)),
   reload: async () => { // My material was damaged: is it back?
     if (!(await api("status")).has_material) { toast("It still cannot be read."); return; }
     if (await mayReplace("replaced by your saved material")) location.reload();
@@ -1571,8 +1577,8 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "Enter" && el.dataset.item) { ev.preventDefault(); $(`[data-chip="${el.dataset.item}"]`)?.focus(); return; }
   if (ev.key === "Enter" && /\.achievements\.\d+$/.test(el.dataset.path || "")) {
     ev.preventDefault();
-    const [sec, i] = el.dataset.path.split(".");
-    ACTIONS["add-ach"]({ dataset: { sec, i } });
+    const [sec, i, , at] = el.dataset.path.split(".");
+    ACTIONS["add-ach"]({ dataset: { sec, i, at } });
   }
 });
 for (const t of ["dragenter", "dragover"]) document.addEventListener(t, (ev) => { ev.preventDefault(); $("#drop")?.classList.add("over"); });
