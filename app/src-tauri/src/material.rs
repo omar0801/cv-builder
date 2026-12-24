@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
-use crate::{io_err, paths, Result};
+use crate::{io_err, paths, write_safely, Result};
 
 pub const SECTIONS: [&str; 4] = ["experience", "education", "projects", "volunteering"];
 pub const LISTS: [&str; 6] = ["skills", "certifications", "languages", "awards", "publications", "interests"];
@@ -104,25 +104,36 @@ pub fn normalise(data: &Value) -> Value {
     out
 }
 
-/// The saved material in `root`, or None when Setup has not been done (or the file is unreadable).
+/// The saved material in `root`, or None when Setup has not been done or the file cannot be read (see `damaged_in`).
 pub fn load_from(root: &Path) -> Option<Value> {
     let s = std::fs::read_to_string(material_file(root)).ok()?;
-    serde_json::from_str::<Value>(&s).ok().map(|v| normalise(&v))
+    serde_json::from_str::<Value>(&s).ok().filter(Value::is_object).map(|v| normalise(&v))
+}
+
+/// Whether there is a material file that cannot be read: damaged, empty, or held by another program.
+/// It must not pass for a first start, whose Setup would then replace it.
+pub fn damaged_in(root: &Path) -> bool {
+    material_file(root).exists() && load_from(root).is_none()
+}
+
+pub fn damaged() -> bool {
+    damaged_in(&paths::data_root())
 }
 
 pub fn load() -> Option<Value> {
     load_from(&paths::data_root())
 }
 
-/// Save atomically (write a temporary file, then rename it over the old one).
+/// Save the material whole or not at all. A file that could not be read is kept beside it.
 pub fn save_to(root: &Path, data: &Value) -> Result<Value> {
     let data = normalise(data);
     std::fs::create_dir_all(root).map_err(io_err("Could not create your CV Builder folder"))?;
     let file = material_file(root);
-    let tmp = file.with_extension("tmp");
+    if damaged_in(root) {
+        std::fs::rename(&file, paths::free_name(&root.join("material-damaged.json"))).map_err(io_err("Could not set the damaged material.json aside"))?;
+    }
     let body = serde_json::to_string_pretty(&data).expect("material is JSON");
-    std::fs::write(&tmp, body).map_err(io_err("Could not save your material"))?;
-    std::fs::rename(&tmp, &file).map_err(io_err("Could not save your material"))?;
+    write_safely(&file, body).map_err(io_err("Could not save your material"))?;
     Ok(data)
 }
 
@@ -183,7 +194,15 @@ mod tests {
         assert!(load_from(dir.path()).is_none());
         let saved = save_to(dir.path(), &json!({"details": {"name": "Priya"}, "skills": ["IV"]})).unwrap();
         assert_eq!(load_from(dir.path()).unwrap(), saved);
-        std::fs::write(material_file(dir.path()), "{not json").unwrap();
-        assert!(load_from(dir.path()).is_none());
+        assert!(!damaged_in(dir.path()));
+        // Damaged, or emptied by a sync that went wrong: said, and kept when new material is saved.
+        for (n, bad) in ["{not json", "", "null"].into_iter().enumerate() {
+            std::fs::write(material_file(dir.path()), bad).unwrap();
+            assert!(load_from(dir.path()).is_none() && damaged_in(dir.path()));
+            save_to(dir.path(), &json!({"skills": ["IV"]})).unwrap();
+            assert!(!damaged_in(dir.path()));
+            let kept = if n == 0 { "material-damaged.json".into() } else { format!("material-damaged_{n}.json") };
+            assert_eq!(std::fs::read_to_string(dir.path().join(kept)).unwrap(), bad);
+        }
     }
 }

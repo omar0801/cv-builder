@@ -82,6 +82,16 @@ pub fn which(program: &str) -> Option<PathBuf> {
     dirs.into_iter().map(|d| d.join(&name)).find(|p| p.is_file())
 }
 
+/// `path` if nothing has that name, else name_1.ext, name_2.ext ...
+pub fn free_name(path: &Path) -> PathBuf {
+    if !path.exists() {
+        return path.to_path_buf();
+    }
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    (1..).map(|n| path.with_file_name(format!("{stem}_{n}{ext}"))).find(|p| !p.exists()).unwrap()
+}
+
 /// Stop a console window flashing up when a program is run on Windows.
 pub fn no_window(cmd: &mut Command) -> &mut Command {
     #[cfg(windows)]

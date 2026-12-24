@@ -29,23 +29,32 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(300); // thinking on a lon
 // target names a keychain (User, System and so on), so the entry is made without one. Other
 // systems have no keychain backend built in: there the key comes from ANTHROPIC_API_KEY.
 #[cfg(windows)]
-fn key_entry() -> Option<keyring::Entry> {
+fn system_entry() -> Option<keyring::Entry> {
     keyring::Entry::new_with_target("CVBuilder", "CVBuilder", "anthropic_api_key").ok()
 }
 
 #[cfg(target_os = "macos")]
-fn key_entry() -> Option<keyring::Entry> {
+fn system_entry() -> Option<keyring::Entry> {
     keyring::Entry::new("CVBuilder", "anthropic_api_key").ok()
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn key_entry() -> Option<keyring::Entry> {
+fn system_entry() -> Option<keyring::Entry> {
     None
 }
 
 /// Whether this system has a keychain the key can be saved in.
 pub fn keychain_available() -> bool {
     key_entry().is_some()
+}
+
+/// With CVB_NO_KEY set the keychain is never touched, so a test copy cannot spend, replace or
+/// remove the key of the person whose computer it runs on.
+fn key_entry() -> Option<keyring::Entry> {
+    if std::env::var_os("CVB_NO_KEY").is_some() {
+        return None;
+    }
+    system_entry()
 }
 
 /// The saved key, else the ANTHROPIC_API_KEY environment variable, else "".

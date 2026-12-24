@@ -44,6 +44,16 @@ pub fn io_err(what: &str) -> impl Fn(std::io::Error) -> UserError + '_ {
     }
 }
 
+/// Write a file beside its place and swap it in, so a full disk or a crash cannot leave half of it.
+pub(crate) fn write_safely(path: &std::path::Path, body: impl AsRef<[u8]>) -> std::io::Result<()> {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".tmp");
+    let tmp = path.with_file_name(name);
+    std::fs::write(&tmp, body).and_then(|()| std::fs::rename(&tmp, path)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
 /// Strings in Python's `len()` sense: characters, not bytes.
 pub(crate) fn char_len(s: &str) -> usize {
     s.chars().count()

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde_json::{json, Value};
 
-use crate::{ai, compose, cvread, io_err, jobs, latex, material, paths, pdf, settings, tailor, user, Result, UserError};
+use crate::{ai, compose, cvread, io_err, jobs, latex, material, paths, pdf, settings, tailor, user, write_safely, Result, UserError};
 
 fn arg<'a>(args: &'a Value, k: &str) -> &'a str {
     args.get(k).and_then(Value::as_str).unwrap_or("")
@@ -32,7 +32,7 @@ pub async fn handle(cmd: &str, args: Value) -> Result<Value> {
 
 fn handle_sync(cmd: &str, args: &Value) -> Result<Value> {
     match cmd {
-        "status" => Ok(json!({"version": env!("CARGO_PKG_VERSION"), "has_material": material::load().is_some(), "has_key": !ai::get_api_key().is_empty(),
+        "status" => Ok(json!({"version": env!("CARGO_PKG_VERSION"), "has_material": material::load().is_some(), "material_damaged": material::damaged(), "has_key": !ai::get_api_key().is_empty(),
                               "model": settings::ai_model(), "models": settings::models_json(),
                               "template": compose::template(&settings::template()).id, "templates": compose::templates_json(),
                               "data_folder": paths::data_root().to_string_lossy()})),
@@ -87,7 +87,10 @@ fn handle_sync(cmd: &str, args: &Value) -> Result<Value> {
 }
 
 fn saved_material() -> Result<Value> {
-    material::load().map_or_else(|| user("Set up your material first."), Ok)
+    material::load().map_or_else(
+        || user(if material::damaged() { "Your saved material could not be read. Open My material and save it again." } else { "Set up your material first." }),
+        Ok,
+    )
 }
 
 /// Pages of a PDF as base64 PNGs, for showing in the window.
@@ -108,8 +111,12 @@ pub fn read_cv(args: &Value) -> Result<Value> {
         let folder = paths::data_root().join("imports");
         std::fs::create_dir_all(&folder).map_err(io_err("Could not keep a copy of your CV"))?;
         let bytes = B64.decode(data).or_else(|_| user("The file did not arrive whole. Try again."))?;
-        let dest = folder.join(name);
-        std::fs::write(&dest, bytes).map_err(io_err("Could not keep a copy of your CV"))?;
+        let mut dest = folder.join(name);
+        // The copy from last time may be open in another program: this one gets a name of its own.
+        if std::fs::write(&dest, &bytes).is_err() {
+            dest = paths::free_name(&dest);
+            std::fs::write(&dest, bytes).map_err(io_err("Could not keep a copy of your CV"))?;
+        }
         dest
     } else {
         PathBuf::from(arg(args, "path"))
@@ -120,7 +127,48 @@ pub fn read_cv(args: &Value) -> Result<Value> {
     Ok(json!({"chars": text.chars().count(), "text": text, "pages": pages}))
 }
 
+/// A folder for the documents being made, gone when they are done or given up.
+struct WorkDir(PathBuf);
+
+impl WorkDir {
+    fn new() -> Result<Self> {
+        let dir = std::env::temp_dir().join(format!("cvb-make-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).map_err(io_err("Could not make a temporary folder"))?;
+        Ok(Self(dir))
+    }
+}
+
+impl Drop for WorkDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Refuse early when a document is open in a program that would not let it be replaced.
+fn check_free(path: &Path) -> Result<()> {
+    if path.exists() && std::fs::OpenOptions::new().write(true).open(path).is_err() {
+        return user(format!("{} is open in another program. Close it there, then make it again.", path.file_name().unwrap_or_default().to_string_lossy()));
+    }
+    Ok(())
+}
+
+/// Put finished files in the application's folder, each swapped in whole.
+fn put_files(from: &[PathBuf], folder: &Path) -> Result<Vec<PathBuf>> {
+    let to: Vec<PathBuf> = from.iter().map(|f| folder.join(f.file_name().unwrap_or_default())).collect();
+    for t in &to {
+        check_free(t)?;
+    }
+    for (f, t) in from.iter().zip(&to) {
+        let body = std::fs::read(f).map_err(io_err("Could not read the finished document"))?;
+        // Some programs allow writing to a file they hold, but not swapping it.
+        write_safely(t, &body).or_else(|_| std::fs::write(t, &body))
+            .map_err(io_err(&format!("Could not save {}", t.file_name().unwrap_or_default().to_string_lossy())))?;
+    }
+    Ok(to)
+}
+
 /// Write and typeset the CV and cover letter for one application, check the CV, save the record.
+/// Everything is made aside and put in place at the end, so a failure leaves the last documents as they were.
 fn build_documents(args: &Value) -> Result<Value> {
     let m = saved_material()?;
     let company = arg(args, "company").trim();
@@ -136,21 +184,23 @@ fn build_documents(args: &Value) -> Result<Value> {
     }
     let folder = match args.get("folder").and_then(Value::as_str).map(PathBuf::from) {
         Some(f) if f.is_dir() => f,
-        _ => {
-            let f = jobs::ensure_unique_folder(
-                &paths::jobs_root().join(jobs::sanitize_name(company)).join(jobs::sanitize_name(if role.is_empty() { "general" } else { role })),
-            );
-            std::fs::create_dir_all(&f).map_err(io_err("Could not make the application's folder"))?;
-            f
-        }
+        _ => jobs::ensure_unique_folder(
+            &paths::jobs_root().join(jobs::sanitize_name(company)).join(jobs::sanitize_name(if role.is_empty() { "general" } else { role })),
+        ),
     };
+    let work = WorkDir::new()?;
     let prefix = jobs::filename_prefix_from_name(name);
     let skills: Vec<String> = t.get("skills").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default();
     let tpl = compose::template(match arg(args, "template") {
         "" => settings::template(),
         id => id.to_string(),
     }.as_str());
-    let cv_tex = folder.join(format!("{prefix}_CV.tex"));
+    let letter = t.get("cover_letter").and_then(Value::as_str).unwrap_or("");
+    check_free(&folder.join(format!("{prefix}_CV.pdf")))?;
+    if !letter.trim().is_empty() {
+        check_free(&folder.join(format!("{prefix}_Cover_Letter.pdf")))?;
+    }
+    let cv_tex = work.0.join(format!("{prefix}_CV.tex"));
     // "Fit on one page": typeset, and while it runs over, leave out the weakest pick and go again.
     // The application keeps Claude's full selection; only this CV is shorter.
     let one_page = args.get("one_page").and_then(Value::as_bool).unwrap_or(false);
@@ -212,43 +262,60 @@ fn build_documents(args: &Value) -> Result<Value> {
     }
     let left_out = compose::left_out_list(&trimmed);
     let mut letter_pdf: Option<PathBuf> = None;
-    let letter = t.get("cover_letter").and_then(Value::as_str).unwrap_or("");
     if !letter.trim().is_empty() {
-        let letter_tex = folder.join(format!("{prefix}_Cover_Letter.tex"));
+        let letter_tex = work.0.join(format!("{prefix}_Cover_Letter.tex"));
         let tex = compose::letter_tex(&m, letter, company, chrono::Local::now().date_naive(), tpl);
         std::fs::write(&letter_tex, tex).map_err(io_err("Could not write the cover letter"))?;
         letter_pdf = Some(latex::compile(&letter_tex).map_err(|e| UserError(format!("The cover letter could not be typeset: {e}")))?);
     }
     let ats = compose::ats_check(&cv_pdf, &m, t.get("requirements").unwrap_or(&json!([])))?;
+    let pictures = json!({"cv": pages(Some(&cv_pdf), 1000), "letter": pages(letter_pdf.as_deref(), 1000)});
+    std::fs::create_dir_all(&folder).map_err(io_err("Could not make the application's folder"))?;
+    let mut made = vec![cv_pdf, cv_tex.clone()];
+    if let Some(p) = letter_pdf {
+        made.push(p.clone());
+        made.push(p.with_extension("tex"));
+    }
+    let made = put_files(&made, &folder)?;
     let job_text = arg(args, "job_text");
     if !job_text.is_empty() {
-        std::fs::write(folder.join("job-description.txt"), format!("{}\n", job_text.trim())).map_err(io_err("Could not save the job ad"))?;
+        // A copy to read outside the app: the record below has the ad too, so this may fail.
+        let _ = std::fs::write(folder.join("job-description.txt"), format!("{}\n", job_text.trim()));
     }
     let created = match arg(args, "created") {
         "" => chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string(),
         c => c.to_string(),
     };
-    let files = json!({"cv": cv_pdf.to_string_lossy(), "letter": letter_pdf.as_ref().map(|p| p.to_string_lossy())});
+    let files = json!({"cv": made[0].to_string_lossy(), "letter": made.get(2).map(|p| p.to_string_lossy())});
     let record = json!({"version": 2, "company": company, "role": role, "job_link": arg(args, "job_link"),
                         "job_description": job_text, "candidate_name": name, "created": created,
                         "tailored": t, "template": tpl.id, "one_page": one_page, "left_out": left_out, "hide": hide, "order": compose::section_order(&order), "compact": compact,
                         "files": files, "ats": ats});
-    std::fs::write(folder.join(jobs::APPLICATION_FILE), serde_json::to_string_pretty(&record).unwrap())
+    write_safely(&folder.join(jobs::APPLICATION_FILE), serde_json::to_string_pretty(&record).unwrap())
         .map_err(io_err("Could not save the application"))?;
     Ok(json!({"folder": folder.to_string_lossy(), "files": files, "ats": ats, "created": created, "left_out": left_out, "compact": compact,
-              "pages": {"cv": pages(Some(&cv_pdf), 1000), "letter": pages(letter_pdf.as_deref(), 1000)}}))
+              "missing": [], "pages": pictures}))
 }
 
+/// Open an application: its record, with its PDFs as they are in its folder now ("missing" names
+/// those that are gone). When the record itself cannot be read, what the folder still tells.
 fn load_application(args: &Value) -> Result<Value> {
     let folder = PathBuf::from(arg(args, "folder"));
-    let Some(mut rec) = std::fs::read_to_string(folder.join(jobs::APPLICATION_FILE)).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).filter(Value::is_object)
-    else {
-        return user("This application could not be opened. Its folder may have been moved.");
-    };
-    let file = |k: &str| rec.get("files").and_then(|f| f.get(k)).and_then(Value::as_str).map(PathBuf::from);
+    if !jobs::is_application(&folder) {
+        return user("This application is no longer there. Its folder may have been moved, renamed or deleted.");
+    }
+    let found = jobs::record(&folder);
+    let (files, missing) = jobs::documents(&folder, found.as_ref());
+    let mut rec = found.unwrap_or_else(|| {
+        let (company, role) = jobs::names_of(&folder);
+        json!({"company": company, "role": role, "damaged": true})
+    });
+    let file = |k: &str| files[k].as_str().map(PathBuf::from);
     let (cv, letter) = (file("cv"), file("letter"));
     rec["folder"] = json!(folder.to_string_lossy());
     rec["pages"] = json!({"cv": pages(cv.as_deref(), 1000), "letter": pages(letter.as_deref(), 1000)});
+    rec["files"] = files;
+    rec["missing"] = json!(missing);
     Ok(rec)
 }
 
@@ -257,7 +324,7 @@ fn application_folder(args: &Value) -> Result<PathBuf> {
     let Ok(folder) = Path::new(arg(args, "folder")).canonicalize() else { return user("That application is no longer there.") };
     let root = paths::jobs_root().canonicalize().unwrap_or_else(|_| paths::jobs_root());
     let depth_ok = folder.parent().and_then(Path::parent).is_some_and(|p| p == root);
-    if !depth_ok || !folder.join(jobs::APPLICATION_FILE).is_file() {
+    if !depth_ok || !jobs::is_application(&folder) {
         return user("Only applications in your CV Builder folder can be changed.");
     }
     Ok(folder)
@@ -265,6 +332,9 @@ fn application_folder(args: &Value) -> Result<PathBuf> {
 
 /// Delete an application's folder, and its company folder when that is left empty.
 fn delete_application(args: &Value) -> Result<Value> {
+    if !Path::new(arg(args, "folder")).exists() {
+        return Ok(json!({})); // gone already, by hand
+    }
     let folder = application_folder(args)?;
     remove_application(&folder)?;
     if let Some(company) = folder.parent() {
@@ -300,21 +370,20 @@ fn rename_application(args: &Value) -> Result<Value> {
         return user("Add the company name.");
     }
     let path = folder.join(jobs::APPLICATION_FILE);
-    let mut rec: Value = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).filter(Value::is_object)
-        .map_or_else(|| user("This application could not be opened."), Ok)?;
+    let mut rec = jobs::record(&folder).map_or_else(|| user("This application's record cannot be read, so it cannot be renamed. Match the job again to make a new one."), Ok)?;
     rec["company"] = json!(company);
     rec["role"] = json!(role);
-    // Written beside it and swapped in, so a full disk cannot empty the record.
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(&rec).unwrap())
-        .and_then(|()| std::fs::rename(&tmp, &path))
+    write_safely(&path, serde_json::to_string_pretty(&rec).unwrap())
         .map_err(io_err("Could not save the application"))?;
     Ok(json!({"company": company, "role": role}))
 }
 
 fn open_path(args: &Value) -> Result<Value> {
     let p = Path::new(arg(args, "path"));
-    let Ok(p) = p.canonicalize() else { return user("That file is no longer there.") };
+    if p == paths::data_root() {
+        let _ = std::fs::create_dir_all(p); // before anything is saved there is no folder yet
+    }
+    let Ok(p) = p.canonicalize() else { return user("That is no longer there. It may have been moved, renamed or deleted.") };
     let root = paths::data_root().canonicalize().unwrap_or_else(|_| paths::data_root());
     if !p.starts_with(&root) {
         return user("Only files in your CV Builder folder can be opened.");

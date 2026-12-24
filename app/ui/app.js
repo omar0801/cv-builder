@@ -31,6 +31,7 @@ const S = {
 };
 const newApp = () => ({ step: "job", company: "", role: "", link: "", job: "", route: S.route, prompt: null, reply: "",
                         t: null, folder: null, files: null, pages: null, ats: null, tab: "cv", created: null, stale: false,
+                        missing: [], old: null, // PDFs gone from the folder; "old" (made before 2.0) or "damaged": it has its PDFs, but no match
                         onePage: localStorage.getItem("cvb.onePage") === "1", leftOut: [], compact: false,
                         hide: JSON.parse(localStorage.getItem("cvb.hide") || "[]"), order: JSON.parse(localStorage.getItem("cvb.order") || "null") });
 
@@ -238,7 +239,8 @@ const SETUP = {
       <div class="col">
         <div class="intro"><h2>Start with the CV you already have</h2>
           <p>Claude, an AI assistant, reads it into fields you can check and edit, so you never retype your work history. You can add more than fits on one CV afterwards.</p></div>
-        ${errorNote()}${workingPanel("Nothing is saved until you check it. This usually takes under a minute:")}${fileCard}
+        ${errorNote()}${st.material_damaged ? `<div class="note bad" role="alert"><div><b>Your saved material could not be read.</b> The file material.json in your CV Builder folder is damaged, or another program has it open. If you have a copy, put it back and try again. If you set up again instead, the damaged file is kept beside the new one.
+          <div class="note-acts"><button class="btn secondary sm" data-act="reload">Try again</button><button class="btn secondary sm" data-act="open-file" data-path="${esc(st.data_folder)}">Show folder</button></div></div></div>` : ""}${workingPanel("Nothing is saved until you check it. This usually takes under a minute:")}${fileCard}
         ${routeCard(S, "How should Claude read it?", action)}
         ${S.scratch ? "" : `<div><button class="btn quiet" data-act="scratch">No CV yet? Start from scratch</button></div>`}
       </div>
@@ -549,7 +551,7 @@ function appFoot() {
   const A = S.A;
   const back = (to, label) => `<button class="btn secondary" data-act="app-step" data-to="${to}">${label}</button>`;
   if (A.step === "match") return foot(back("job", "Back to the job"), primary("Make CV and letter", "build", { busyLabel: "Making your CV" }));
-  if (A.step === "docs") return foot(back("match", "Back to the match"), `<button class="btn secondary" data-act="open-file" data-path="${esc(A.folder || "")}">Show in folder</button>` + primary(A.tab === "letter" ? "Open cover letter (PDF)" : "Open CV (PDF)", "open-file", { extra: `data-path="${esc((A.tab === "letter" ? A.files?.letter : A.files?.cv) || "")}"` }));
+  if (A.step === "docs") return foot(A.t ? back("match", "Back to the match") : back("job", "Back to the job"), `<button class="btn secondary" data-act="open-file" data-path="${esc(A.folder || "")}">Show in folder</button>` + (A.missing.includes(A.tab) ? primary("Make it again", "build", { busyLabel: "Making it again" }) : primary(A.tab === "letter" ? "Open cover letter (PDF)" : "Open CV (PDF)", "open-file", { extra: `data-path="${esc((A.tab === "letter" ? A.files?.letter : A.files?.cv) || "")}"` })));
   return foot("", A.route === "key" ? primary("Match to my material", "match", { disabled: !S.status?.has_key, busyLabel: "Matching" })
                                     : chatPrimary(A, "read-match", "copy-match"));
 }
@@ -560,7 +562,7 @@ const SCREENS = {
     const at = APP_STEPS.findIndex(([k]) => k === A.step);
     return `<header class="head app-head" data-tauri-drag-region>
         <div class="title" data-tauri-drag-region><h1 data-tauri-drag-region title="${esc([A.company, A.role].filter(Boolean).join(", "))}">${esc(A.company || "New application")}</h1>${A.role ? `<span data-tauri-drag-region>${esc(A.role)}</span>` : ""}</div>
-        ${stepsBar(APP_STEPS, at, "app-step", (i) => [true, !!A.t, !!A.files][i])}
+        ${stepsBar(APP_STEPS, at, "app-step", (i) => [true, !!A.t, hasDocs(A)][i])}
       </header>
       <main class="body" id="main" tabindex="-1">${APP[A.step]()}</main>
       ${appFoot()}`;
@@ -667,8 +669,14 @@ async function saveMaterial() {
   S.material = out.material; S.dirty = false; syncPicks();
   return out;
 }
-// Matching and making a CV work from the saved material, so edits not saved yet are saved first.
-async function savedFirst() { if (S.dirty) { await saveMaterial(); toast("My material was saved too"); } }
+// Matching and making a CV work from the saved material, so edits not saved yet are saved first,
+// and so is all of it when its file has gone (the folder moved or deleted while the app was open).
+async function savedFirst() {
+  if (!hasContent(S.material)) throw new Error("My material is empty. Add your work, education or skills there first: Claude can only pick from what is in it.");
+  if (S.dirty) { await saveMaterial(); toast("My material was saved too"); return; }
+  if ((await api("load_material")).material) return;
+  await saveMaterial(); toast("My material was missing from its folder, so it was saved again");
+}
 
 const APP = {
   job() {
@@ -679,7 +687,7 @@ const APP = {
     return `<div class="wrap">
       <div class="col">
         ${errorNote()}${workingPanel(`Claude reads the ad, then picks from your ${plural(c.ach, "achievement")}. This usually takes under a minute:`)}
-        <div data-dup>${dupNote()}</div>
+        ${oldNote()}<div data-dup>${dupNote()}</div>
         <section class="card">
           <header><h2>The job</h2>${words ? `<span class="muted">${plural(words, "word")}</span>` : ""}</header>
           <div class="row wrap-sm">
@@ -761,22 +769,30 @@ const APP = {
     const found = ats.terms.filter((x) => x.found).length;
     const z = S.zoom || 1;
     const base = (path) => (path || "").split(/[\\/]/).pop();
+    const gone = A.missing.includes(A.tab), what = A.tab === "letter" ? "cover letter" : "CV";
+    const none = gone ? `<b>The ${what} is no longer in its folder</b><p>It may have been moved, renamed or deleted. Press Make it again below for a new one, made from your picks for this job.</p>`
+      : `<b>The ${what} cannot be shown here</b><p>${A.t ? "Open the PDF to look at it, or make it again." : "Open the PDF to look at it."}</p>`;
+    const again = `<button class="btn quiet sm" data-act="build">Make it again</button>`;
+    const changed = (A.edited || A.stale) && !gone;
+    const file = (key, label) => A.missing.includes(key) ? `<li><span>${label}</span><span class="muted">Not in the folder</span></li>`
+      : A.files?.[key] ? `<li title="${esc(base(A.files[key]))}"><span>${label}</span><button class="btn quiet sm" data-act="open-file" data-path="${esc(A.files[key])}" aria-label="Open the ${key === "cv" ? "CV" : "cover letter"}">Open</button></li>` : "";
     return `<div class="wrap docs">
       <section class="prev big ${S.busy ? "updating" : ""}" aria-busy="${!!S.busy}">
         <header><div class="seg" role="tablist">
           <button role="tab" aria-selected="${A.tab === "cv"}" class="${A.tab === "cv" ? "on" : ""}" data-act="tab" data-to="cv">CV</button>
-          <button role="tab" aria-selected="${A.tab === "letter"}" class="${A.tab === "letter" ? "on" : ""}" data-act="tab" data-to="letter" ${A.files?.letter ? "" : "disabled"}>Cover letter</button></div>
+          <button role="tab" aria-selected="${A.tab === "letter"}" class="${A.tab === "letter" ? "on" : ""}" data-act="tab" data-to="letter" ${A.files?.letter || A.missing.includes("letter") ? "" : "disabled"}>Cover letter</button></div>
           <span class="muted">${S.busy ? `<span class="spin"></span>Updating` : pages.length ? plural(pages.length, "page") : ""}</span>
           <div class="zoom" role="group" aria-label="Zoom">
             <button data-act="zoom" data-to="out" ${z <= ZOOMS[0] ? "disabled" : ""} title="${IS_MAC ? "\u2318" : "Ctrl"} minus">Smaller</button>
             <button data-act="zoom" data-to="fit" aria-label="Fit to width" title="${IS_MAC ? "\u2318" : "Ctrl"} 0"><span class="tnum">${Math.round(z * 100)}%</span></button>
             <button data-act="zoom" data-to="in" ${z >= ZOOMS[ZOOMS.length - 1] ? "disabled" : ""} title="${IS_MAC ? "\u2318" : "Ctrl"} plus">Larger</button></div></header>
-        <div class="pages${z === 1 ? " fit" : ""}" style="--zoom:${z}">${pages.map((p, i) => `<img alt="Page ${i + 1}" src="data:image/png;base64,${p}">`).join("") || `<p class="muted">No preview.</p>`}</div>
+        <div class="pages${z === 1 ? " fit" : ""}" style="--zoom:${z}">${pages.map((p, i) => `<img alt="Page ${i + 1}" src="data:image/png;base64,${p}">`).join("") || (S.busy ? "" : `<div class="no-page">${none}</div>`)}</div>
       </section>
       <aside class="aside">
         ${errorNote()}
-        ${(A.edited || A.stale) && !S.busy ? `<div class="note warn"><div>${A.edited ? "You changed what\u2019s included" : "Your material changed"} since this CV was made. <button class="btn quiet sm" data-act="build">Make it again</button></div></div>` : ""}
-        <section class="card">
+        ${oldNote()}
+        ${changed && !S.busy ? `<div class="note warn"><div>${A.edited ? "You changed what\u2019s included" : "Your material changed"} since this CV was made. ${again}</div></div>` : ""}
+        ${A.t ? `<section class="card">
           <header><h2>Layout</h2></header>
           <p class="hint">Any change here remakes your CV and cover letter.</p>
           <label class="pick-row"><span>Template</span>
@@ -784,15 +800,15 @@ const APP = {
           ${onePageCheck()}
           ${leftOutNote()}
           ${sectionList()}
-        </section>
+        </section>` : ""}
         <section class="card">
           <header><h2>Files</h2><span class="muted">In your CV Builder folder</span></header>
           <ul class="files">
-            <li title="${esc(base(A.files?.cv))}"><span>CV</span><button class="btn quiet sm" data-act="open-file" data-path="${esc(A.files?.cv || "")}">Open</button></li>
-            ${A.files?.letter ? `<li title="${esc(base(A.files.letter))}"><span>Cover letter</span><button class="btn quiet sm" data-act="open-file" data-path="${esc(A.files.letter)}">Open</button></li>` : ""}
+            ${file("cv", "CV")}${file("letter", "Cover letter")}
           </ul>
+          ${A.t && !gone && !changed ? `<p class="hint">Lost or changed a PDF? ${again}</p>` : ""}
         </section>
-        <section class="card">
+        ${A.t ? `<section class="card">
           <header><h2>Can employers’ systems read it?</h2></header>
           <p class="hint">How applicant tracking systems (ATS), which many employers use, read your CV.</p>
           <ul class="ats">${ats.checks.map((c) => `<li><span class="pill ${c.ok ? "ok" : "part"}">${c.ok ? "Pass" : "Check"}</span><div><b>${esc(c.label)}</b>${c.detail ? `<small>${esc(c.detail)}</small>` : ""}</div></li>`).join("")}</ul>
@@ -801,11 +817,22 @@ const APP = {
           <header><h2>Words from the ad</h2><span class="muted">${found} of ${ats.terms.length} on your CV</span></header>
           <div class="chips">${ats.terms.map((x) => `<span class="chip term${x.found ? " on" : ""}">${esc(x.term)}</span>`).join("")}</div>
           <p class="muted" style="margin:0">Missing words are not added for you: they only belong on your CV if they are true. Add real experience of them in My material.</p>
-        </section>
+        </section>` : ""}
       </aside>
     </div>`;
   },
 };
+
+// An application without its match: made before 2.0, or its record cannot be read. Its PDFs still
+// open; new ones need the job matched again.
+function oldNote() {
+  const A = S.A;
+  if (!A.old || A.t) return "";
+  const why = A.old === "damaged" ? "The record of this application cannot be read." : "This application was made with an older version of CV Builder.";
+  const left = [["cv", "CV"], ["letter", "cover letter"]].filter(([k]) => A.files?.[k]).map(([, w]) => w);
+  const has = left.length ? `Its ${left.join(" and ")} still open${left.length > 1 ? "" : "s"} here.` : "Its CV and cover letter are not in its folder any more.";
+  return `<div class="note info"><div><b>${why}</b> ${has} To make new ones, ${A.step === "docs" ? `match the job again. <button class="btn quiet sm" data-act="app-step" data-to="job">Go to the job</button>` : A.job ? "match it again here." : "paste the job ad and match it here."}</div></div>`;
+}
 
 // "Fit on one page": one setting per application, the last choice remembered for the next.
 function onePageCheck() {
@@ -994,6 +1021,7 @@ async function run(label, fn, { cancel = false, field = null } = {}) {
   try { await fn(alive); } catch (e) { if (alive()) { if (field) S.fieldError = { k: field, msg: e.message }; else S.error = e.message; say(e.message); } }
   if (!alive()) return;
   S.busy = null; S.canCancel = false; render(S.fieldError ? FIELD_OF[S.fieldError.k] : null, focusedSelector() || focus); // where the user is now, if they moved on
+  if (S.error) document.querySelector(".note.bad")?.scrollIntoView({ block: "nearest" }); // it may be above what is on show
   // A layout change made while the CV was being made: make it again with the latest settings.
   if (S.pendingBuild) { S.pendingBuild = false; ACTIONS.build(); }
 }
@@ -1033,7 +1061,8 @@ function setupGo(step) {
   say(`Step: ${SETUP_STEPS.find(([k]) => k === step)?.[1] || "Done"}`);
 }
 
-function appStep(step) { if (step !== "job" && !S.A.t) step = "job"; S.A.step = step; S.error = null; S.fieldError = null; render(); $("#main").scrollTop = 0; say(`Step: ${APP_STEPS.find(([k]) => k === step)[1]}`); }
+const hasDocs = (A) => !!(A.files?.cv || A.files?.letter || A.missing.length);
+function appStep(step) { if (step !== "job" && !S.A.t && !(step === "docs" && hasDocs(S.A))) step = "job"; S.A.step = step; S.error = null; S.fieldError = null; render(); $("#main").scrollTop = 0; say(`Step: ${APP_STEPS.find(([k]) => k === step)[1]}`); }
 
 function hasContent(m) {
   return ["experience", "education", "projects", "volunteering"].some((k) => (m?.[k] || []).some((e) => e.title || e.organisation))
@@ -1197,6 +1226,7 @@ const ACTIONS = {
       S.A = newApp();
     }
     S.screen = el.dataset.to; S.error = null;
+    if (S.screen === "history") await refreshApps(); // folders can be moved or deleted outside the app
     if (!S.A) S.A = newApp();
     render(); $("#main").scrollTop = 0;
   },
@@ -1205,7 +1235,7 @@ const ACTIONS = {
   "skip-setup": async () => {
     // Leave setup without saving: the app opens with whatever was imported, and My material
     // can be filled in later. Setup shows again next time until material is saved.
-    if (!S.material) S.material = (await api("load_material")).material;
+    if (!S.material) S.material = (await api("load_material")).material || emptyMaterial();
     S.dirty = hasContent(S.material);
     ACTIONS["enter-app"]();
   },
@@ -1223,7 +1253,7 @@ const ACTIONS = {
     const reply = $("#replyInput").value.trim();
     if (!reply) { fieldProblem("reply", "Paste Claude's reply into the box first.", "#replyInput"); return; }
     S.A.reply = reply;
-    return run("Reading Claude's reply", async () => { const m = S.A.sent || (await api("load_material")).material; useMatch(await api("parse_tailor_reply", { reply, material: m }), m); }, { field: "reply" });
+    return run("Reading Claude's reply", async () => { const m = S.A.sent || (await api("load_material")).material || S.material; useMatch(await api("parse_tailor_reply", { reply, material: m }), m); }, { field: "reply" });
   },
   "toggle-skill": (el) => {
     const s = el.dataset.skill; const list = S.A.t.skills; const i = list.indexOf(s);
@@ -1243,12 +1273,13 @@ const ACTIONS = {
       await savedFirst(); S.A.t.made = markOf(S.material);
       const was = { edited: S.A.edited, stale: S.A.stale };
       S.A.edited = S.A.stale = false; // from here on, a change is one this CV does not have
-      const out = await api("build_documents", { ...appArgs(), job_link: S.A.link, tailored: S.A.t, folder: S.A.folder, created: S.A.created,
+      const out = await api("build_documents", { ...appArgs(), job_link: S.A.link, tailored: S.A.t, folder: S.A.old === "old" ? null : S.A.folder, created: S.A.old === "old" ? null : S.A.created, // an old one keeps its own documents
+                                                  
                                                    template: S.A.template || S.status?.template, one_page: !!S.A.onePage,
                                                    hide: S.A.hide || [], order: sectionOrder() })
         .catch((e) => { S.A.edited ||= was.edited; S.A.stale ||= was.stale; throw e; });
       Object.assign(S.A, { folder: out.folder, files: out.files, ats: out.ats, pages: out.pages, created: out.created,
-                           leftOut: out.left_out || [], compact: !!out.compact });
+                           leftOut: out.left_out || [], compact: !!out.compact, missing: [], old: null });
       say(`Done: ${plural(out.pages.cv.length, "page")}`);
       await refreshApps();
       if (S.A.step !== "docs") { S.A.tab = "cv"; appStep("docs"); } // else a layout change: stay where the user is
@@ -1310,12 +1341,19 @@ const ACTIONS = {
       if (settingsDlg) refreshSettings("[data-act=update-check]"); else toast("The update could not be installed. Nothing has changed. Check for updates in Settings to try again.");
     }
   },
-  "open-file": (el) => { if (el.dataset.path) api("open_path", { path: el.dataset.path }).catch((e) => toast(e.message)); },
+  "open-file": (el) => { if (el.dataset.path) api("open_path", { path: el.dataset.path }).catch(async (e) => {
+    toast(e.message);
+    const A = S.A, key = ["cv", "letter"].find((k) => A?.files?.[k] === el.dataset.path);
+    if (key) { A.files[key] = null; A.pages = { ...A.pages, [key]: [] }; A.missing = [...A.missing, key]; } // deleted while it was on show
+    else await refreshApps();
+    render(); // the list, or the screen, says what is there now
+  }); },
   zoom: (el) => {
     const i = ZOOMS.indexOf(S.zoom || 1);
     S.zoom = el.dataset.to === "fit" ? 1 : ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i + (el.dataset.to === "in" ? 1 : -1)))];
     render(el.closest ? `[data-act=zoom][data-to=${el.dataset.to}]` : undefined); // by shortcut, focus stays where it was
   },
+  reload: () => location.reload(),
   settings: () => openSettings(),
   "settings-close": () => settingsDlg?.close(),
   "rename-app": (el) => renameApp(el.dataset.folder),
@@ -1339,17 +1377,18 @@ const ACTIONS = {
 };
 
 const openApp = (folder) => run("Opening the application", async () => {
-    const rec = await api("load_application", { folder });
+    const rec = await api("load_application", { folder }).catch(async (e) => { await refreshApps(); S.screen = "history"; throw e; }); // the list shows what is there
     S.screen = "new";
     if (rec.version === 2 && rec.tailored) {
       S.A = { ...newApp(), company: rec.company, role: rec.role, link: rec.job_link || "", job: rec.job_description || "", t: keepEvidence(rec.tailored),
-              folder: rec.folder, files: rec.files, ats: rec.ats, pages: rec.pages, created: rec.created, template: rec.template || "classic", step: "docs",
+              folder: rec.folder, files: rec.files, missing: rec.missing || [], ats: rec.ats, pages: rec.pages, created: rec.created, template: rec.template || "classic", step: "docs",
               onePage: !!rec.one_page, leftOut: rec.left_out || [], compact: !!rec.compact, hide: rec.hide || [], order: rec.order || USUAL,
               reopened: true, stale: !!rec.tailored.made && rec.tailored.made !== markOf(S.material) };
       syncPicks();
     } else {
-      S.A = { ...newApp(), company: rec.company || "", role: rec.role || "", link: rec.job_link || "", job: rec.job_description || "" };
-      toast("Made with the old version: match it again to make new documents.");
+      S.A = { ...newApp(), company: rec.company || "", role: rec.role || "", link: rec.job_link || "", job: rec.job_description || "",
+              folder: rec.folder, files: rec.files, pages: rec.pages, created: rec.created, old: rec.damaged ? "damaged" : "old" };
+      if (hasDocs(S.A)) { S.A.step = "docs"; S.A.tab = rec.files.cv ? "cv" : "letter"; }
     }
   });
 
