@@ -356,6 +356,7 @@ function detailsCard() {
   return `<section class="card" id="sec-details"><header><h2>Your details</h2></header>
     <div class="row wrap-sm">${f("name", "Full name", "name")}${f("email", "Email", "email")}</div>
     <div class="row wrap-sm">${f("phone", "Phone", "tel")}${f("location", "Town or city", "address-level2")}</div>
+    <label class="check relocate"><input type="checkbox" data-act-change="relocate" ${S.material.details.relocate ? "checked" : ""}><span>Show \u201cOpen to relocation\u201d after my town</span></label>
     <label class="field"><span>Links (optional)</span><input class="input" data-links aria-describedby="links-hint" placeholder="linkedin.com/in/your-name  your-website.com" value="${esc((S.material.details.links || []).join("  "))}"></label>
     <p class="hint" id="links-hint">LinkedIn, your own website or a portfolio, separated by spaces. <span data-links-shown>${linksShown(S.material.details.links)}</span></p></section>`;
 }
@@ -1527,6 +1528,11 @@ document.addEventListener("change", (ev) => {
     if (pressed) document.addEventListener("pointerup", () => setTimeout(tidy), { once: true }); else setTimeout(tidy);
   }
   if (el.name === "tpl") { S.template = el.value; render(`input[name=tpl][value="${el.value}"]`); }
+  if (el.dataset.actChange === "relocate") {
+    S.material.details.relocate = el.checked;
+    if (S.mode === "app") { editedMaterial(); refreshHead(); }
+    return syncUnsaved();
+  }
   if (el.dataset.actChange === "doc-tpl") { S.A.template = el.value; S.A.edited = true; return ACTIONS.build(); }
   if (el.dataset.actChange === "section") {
     const hide = new Set(S.A.hide || []); el.checked ? hide.delete(el.value) : hide.add(el.value);

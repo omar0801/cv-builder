@@ -64,6 +64,7 @@ pub fn normalise(data: &Value) -> Value {
         let v = det.and_then(|d| d.get(k));
         details[k] = if k == "links" { json!(texts(v)) } else { json!(text(v)) };
     }
+    details.insert("relocate".into(), json!(det.and_then(|d| d.get("relocate")).and_then(Value::as_bool).unwrap_or(false)));
     for sec in SECTIONS {
         let items = data.get(sec).and_then(Value::as_array).cloned().unwrap_or_default();
         let list = o[sec].as_array_mut().unwrap();
@@ -166,6 +167,8 @@ mod tests {
         }));
         assert_eq!(m["details"]["name"], "Priya Shah");
         assert_eq!(m["details"]["links"], json!(["linkedin.com/in/x"]));
+        assert_eq!(m["details"]["relocate"], false);
+        assert_eq!(normalise(&json!({"details": {"relocate": true}}))["details"]["relocate"], true);
         assert_eq!(m["experience"].as_array().unwrap().len(), 1); // the empty entry is dropped
         assert_eq!(m["experience"][0]["achievements"], json!(["a", "b"]));
         assert_eq!(m["experience"][0]["id"].as_str().unwrap().len(), 8);

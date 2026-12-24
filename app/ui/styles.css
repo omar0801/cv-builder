@@ -397,6 +397,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .pick-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
 .pick-head b { font-weight: 600; }
 .check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; padding: 5px 6px; border-radius: var(--radius-sm); }
+.relocate { margin: -4px -6px 0; align-self: flex-start; }
 .pick > .check { margin-left: -6px; } /* its tick in line with the heading */
 .picks { margin-left: 20px; }
 .picks li:not([data-sort]):hover { background: var(--row-fill); }

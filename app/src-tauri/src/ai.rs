@@ -286,10 +286,11 @@ Rules:
 - Dates as written, shortened to \"Mon YYYY\" or \"YYYY\" when clear; use \"now\" for current roles.
 - When something is unreadable, cut off or ambiguous (a missing end date, garbled text, two possible employers), leave that field empty and add a flag saying what to check, in plain British English, under 15 words.
 - The person's own profiles, website and portfolio go into details.links, without https:// or www. Look for them in the CV and in the \"Clickable links in this file\" list at its end, which gives the address behind words like \"LinkedIn\". Leave out links to employers, schools, certificates and single projects. An email address or phone number found only in that list goes into its own field.
+- Set details.relocate to true only when the CV says the person is willing to relocate, and leave those words out of the location.
 - Licences, registrations and professional memberships go into certifications; prizes and honours into awards; papers, books, articles and talks into publications; hobbies into interests. Exhibitions, performances and productions the person made are projects. Leave out references.";
 
 pub const IMPORT_CHAT_FORMAT: &str = r#"Reply with only a JSON object in a ```json code block, with exactly these keys:
-{"details": {"name": "", "email": "", "phone": "", "location": "", "links": []},
+{"details": {"name": "", "email": "", "phone": "", "location": "", "links": [], "relocate": false},
  "experience": [{"title": "", "organisation": "", "location": "", "start": "", "end": "", "achievements": []}],
  "education": [], "projects": [], "volunteering": [],
  "skills": [], "certifications": [], "languages": [], "awards": [], "publications": [], "interests": [],
@@ -308,6 +309,9 @@ pub struct Details {
     pub location: String,
     #[serde(default)]
     pub links: Vec<String>,
+    /// True only when the CV says the person is open to relocation
+    #[serde(default)]
+    pub relocate: bool,
 }
 
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]

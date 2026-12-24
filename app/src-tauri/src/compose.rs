@@ -221,7 +221,8 @@ fn dates(e: &Value) -> String {
 
 pub fn contact_line(d: &Value) -> String {
     // Each item is kept whole (\mbox), so a long line breaks between items, never inside one.
-    let mut bits: Vec<String> = ["location", "email", "phone"].iter().map(|k| s(d, k).to_string()).filter(|v| !v.is_empty()).collect();
+    let relocate = if d["relocate"] == true { "Open to relocation" } else { "" };
+    let mut bits: Vec<String> = [s(d, "location"), relocate, s(d, "email"), s(d, "phone")].iter().filter(|v| !v.is_empty()).map(|v| v.to_string()).collect();
     bits.extend(strs(d, "links"));
     bits.iter().map(|x| format!(r"\mbox{{{}}}", esc(x))).collect::<Vec<_>>().join(r"\cvsep{}")
 }
@@ -594,6 +595,13 @@ mod tests {
         assert!(at("Skills").is_none(), "hidden");
         assert!(seen.is_sorted(), "{seen:?}"); // Experience is there: it cannot be hidden
         assert!(tex.contains(r"\item{} Poem, in Verse \& Voice, 2025") && tex.contains("Football, Baking"));
+    }
+
+    #[test]
+    fn open_to_relocation_follows_the_town_when_ticked() {
+        let d = serde_json::json!({"location": "Leeds", "email": "p@example.com", "relocate": true});
+        assert_eq!(contact_line(&d), r"\mbox{Leeds}\cvsep{}\mbox{Open to relocation}\cvsep{}\mbox{p@example.com}");
+        assert!(!contact_line(&serde_json::json!({"location": "Leeds"})).contains("relocation"));
     }
 
     #[test]
