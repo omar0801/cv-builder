@@ -40,9 +40,11 @@ const SECTION = {
   projects: { one: "project", hint: "Things you built, organised or led, at work, study or home.", title: "Projects", add: "Add a project", what: "Project", org: "Organisation (optional)", ach: "result", achAdd: "Add what you did or achieved" },
   volunteering: { one: "volunteering role", hint: "Charity, community, clubs and caring roles.", title: "Volunteering", add: "Add a volunteering role", what: "Role", org: "Organisation", ach: "achievement", achAdd: "Add what you did" },
 };
+// Layout choices carry over to the next application, except those made on an old one opened again.
+const remember = (k, v) => { if (!S.A.reopened) v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); };
 const LISTS = {
   skills: { title: "Skills", hint: "Tools, methods and abilities employers search for.", ph: "Add a skill" },
-  certifications: { one: "certification", title: "Certifications", hint: "Licences, registrations and memberships too, for example a driving licence or first aid.", ph: "Add a certification" },
+  certifications: { one: "certification", title: "Certifications", hint: "Licences, registrations and memberships too, such as Qualified Teacher Status, a driving licence or first aid.", ph: "Add a certification" },
   languages: { one: "language", title: "Languages", hint: "Include your level, for example \u201cSpanish (conversational)\u201d.", ph: "Add a language" },
   awards: { one: "award", title: "Awards", hint: "Prizes, honours, scholarships and recognition at work, with the year.", ph: "Add an award" },
   publications: { one: "publication", title: "Publications", hint: "Books, articles, papers and talks, with where and when.", ph: "Add a publication" },
@@ -80,6 +82,8 @@ const when = (iso) => { try { return new Date(iso).toLocaleDateString("en-GB", {
 let shown = null;
 // Focus goes to `focusSel` when given, else stays on the control that had it, without scrolling.
 function render(focusSel, stay = focusedSelector()) {
+  if (drag?.on) { drag.redraw = true; return; } // not under the pointer: once the row is let go
+  drag = null;
   const root = $("#root");
   const scroller = $("#main");
   const keep = scroller ? scroller.scrollTop : 0, keepPages = $(".pages")?.scrollTop || 0;
@@ -162,7 +166,7 @@ function themeSwitch() {
 function setupFrame() {
   const at = S.step === "done" ? SETUP_STEPS.length : SETUP_STEPS.findIndex(([k]) => k === S.step);
   return `<div class="frame">
-    <header class="head" data-tauri-drag-region><div class="brand" data-tauri-drag-region><h1 data-tauri-drag-region>Set up CV Builder</h1></div>${stepsBar(SETUP_STEPS, at, "setup-step")}</header>
+    <header class="head" data-tauri-drag-region><div class="brand" data-tauri-drag-region><h1 data-tauri-drag-region>Set up CV Builder</h1></div>${stepsBar(SETUP_STEPS, at, "setup-step", (i) => i < at || (!!S.material && i <= (S.maxStep || 0)))}</header>
     <main class="body" id="main" tabindex="-1">${SETUP[S.step]()}</main>
     ${SETUP_FOOT[S.step]()}</div>`;
 }
@@ -226,7 +230,8 @@ const SETUP = {
         <input type="file" id="fileInput" accept=".pdf,.docx" aria-label="Choose your current CV, PDF or Word">
       </label>`;
     let action = "";
-    if (S.file && S.route === "key" && !st.has_key) action = `<p class="muted" style="margin:0">Save a key first, or use the free route.</p>`;
+    if (S.material && S.read) action = S.file ? `<p class="muted" style="margin:0">Claude has read this CV. Press Continue, or choose another file to start again.</p>` : "";
+    else if (S.file && S.route === "key" && !st.has_key) action = `<p class="muted" style="margin:0">Save a key first, or use the free route.</p>`;
     else if (S.file && S.route === "chat") action = chatSteps("your CV text", "copy-prompt");
     return `<div class="wrap">
       <div class="col">
@@ -234,7 +239,7 @@ const SETUP = {
           <p>Claude reads it into fields you can check and edit, so you never retype your work history. You can add more than fits on one CV afterwards.</p></div>
         ${errorNote()}${workingPanel("Nothing is saved until you check it. This usually takes under a minute:")}${fileCard}
         ${routeCard(S, "How should Claude read it?", action)}
-        <div><button class="btn quiet" data-act="scratch">No CV yet? Start from scratch</button></div>
+        ${S.scratch ? "" : `<div><button class="btn quiet" data-act="scratch">No CV yet? Start from scratch</button></div>`}
       </div>
       <aside class="aside"><section class="card">
         <header><h2>What happens to your CV</h2></header>
@@ -251,8 +256,8 @@ const SETUP = {
     const n = (S.material.flags || []).length;
     return `<div class="wrap">
       <div class="col">
-        <div class="intro"><h2>${S.scratch ? "Tell us about your work so far" : "Check what Claude read from your CV"}</h2>
-          <p>${S.scratch ? "Fill in what you can. You can add more at any time." : `From ${esc(S.file?.name || "your CV")}. Compare it with your original and fix anything wrong.`}${n ? ` <b>${plural(n, "thing")} to check</b> ${n > 1 ? "are" : "is"} marked in amber.` : ""}</p></div>
+        <div class="intro"><h2>${S.scratch ? "Tell us about yourself" : "Check what Claude read from your CV"}</h2>
+          <p>${S.scratch ? "Fill in what you can. No paid work yet? Skip that part: projects and volunteering come next." : `From ${esc(S.file?.name || "your CV")}. Compare it with your original and fix anything wrong.`}${n ? ` <b>${plural(n, "thing")} to check</b> ${n > 1 ? "are" : "is"} marked in amber.` : ""}</p></div>
         ${errorNote()}${looseFlags()}${detailsCard()}${sectionCard("experience")}${sectionCard("education")}${listCard("skills")}
       </div>
       ${originalPanel()}
@@ -325,11 +330,12 @@ function setupFoot(back, right) {
 const nextStep = (next, label) => primary(label, "setup-goto", { busyLabel: "Saving", extra: `data-to="${next}"` });
 const SETUP_FOOT = {
   import() {
+    if (S.material && S.read) return setupFoot(null, nextStep("review", "Continue"));
     if (!S.file) return setupFoot(null, "");
     return setupFoot(null, S.route === "key" ? primary("Read my CV", "read-key", { disabled: !S.status?.has_key, busyLabel: "Reading" })
                                             : chatPrimary(S, "read-reply", "copy-prompt"));
   },
-  review: () => setupFoot("import", nextStep("more", "Looks right, continue")),
+  review: () => setupFoot("import", nextStep("more", S.scratch ? "Continue" : "Looks right, continue")),
   more: () => setupFoot("review", nextStep("template", "Continue")),
   template: () => setupFoot("more", nextStep("finish", "Finish setup")),
   done: () => foot(`<button class="btn secondary" data-act="setup-goto" data-to="review">Edit my material</button>`, primary("Start my first application", "enter-app")),
@@ -406,8 +412,8 @@ function rowList(key) {
   const cfg = LISTS[key]; const items = S.material[key] || [];
   return `<section class="card" id="list-${key}">
     <header><h2>${cfg.title}</h2>${items.length ? `<span class="muted">${items.length}</span>` : ""}</header>
-    <p class="hint">${cfg.hint}${items.length > 1 ? " Put the most important first." : ""}</p>
-    ${items.length ? `<ul class="ach rows">${items.map((s, i) => `<li><input class="input" data-path="${key}.${i}" data-item="${key}" data-i="${i}" aria-label="${cfg.one} ${i + 1}" value="${esc(s)}">
+    <p class="hint">${cfg.hint}${items.length > 1 ? " Put the most important first, with Up and Down." : ""} Press Enter to add each one.</p>
+    ${items.length ? `<ul class="ach rows sort" data-sortable="items" data-key="${key}">${items.map((s, i) => `<li${items.length > 1 ? ` data-sort="${i}"` : ""}><input class="input" data-path="${key}.${i}" data-item="${key}" data-i="${i}" aria-label="${cfg.one} ${i + 1}" value="${esc(s)}">
       <span class="row-tools">${items.length > 1 ? moves(s, i, items.length, `data-act="move-item" data-key="${key}" data-i="${i}"`) : ""}<button class="btn text-del" data-act="del-chip" data-key="${key}" data-i="${i}" aria-label="Remove ${esc(s)}">Remove</button></span></li>`).join("")}</ul>` : ""}
     <input class="input" data-chip="${key}" placeholder="${cfg.ph}" aria-label="${cfg.ph}, then press Enter" value="${esc(S.drafts[key] || "")}">
   </section>`;
@@ -436,15 +442,15 @@ function originalPanel() {
 
 function materialCounts(m = S.material) {
   const ach = ["experience", "education", "projects", "volunteering"].reduce((n, s) => n + m[s].reduce((k, e) => k + e.achievements.filter(Boolean).length, 0), 0);
-  return { roles: m.experience.filter((e) => e.title).length, ach, education: m.education.length, skills: m.skills.length, projects: m.projects.length, volunteering: m.volunteering.length };
+  return { roles: m.experience.filter((e) => e.title).length, ach, education: m.education.length, ...Object.fromEntries(Object.keys(LISTS).map((k) => [k, m[k].length])), projects: m.projects.length, volunteering: m.volunteering.length };
 }
 
-const COUNTED = [["roles", "role"], ["ach", "achievement"], ["education", "qualification"], ["projects", "project"], ["volunteering", "volunteering role"], ["skills", "skill"]];
+const COUNTED = [["roles", "role"], ["ach", "achievement"], ["education", "qualification"], ["projects", "project"], ["volunteering", "volunteering role"], ["skills", "skill"], ["certifications", "certification"], ["languages", "language"], ["awards", "award"], ["publications", "publication"]];
 function countsLine(c) {
   const parts = COUNTED.filter(([k]) => c[k]).map(([k, one]) => plural(c[k], one));
   return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0] || "Nothing added yet";
 }
-const DEPTH_HINT = "One page holds about 12 to 16 achievements, and two pages is fine for a long career. The more there is to choose from, the closer Claude can match each job.";
+const DEPTH_HINT = "The more there is to choose from, the closer Claude can match each job. One page is plenty when you are starting out, and two are fine for a long career.";
 
 function summaryPanel() {
   return `<aside class="aside"><section class="card">
@@ -606,6 +612,35 @@ function keepEvidence(t) {
   return t;
 }
 
+// Picks are places in a role's achievements. When those are edited, moved or removed, each pick
+// follows its words (t.words, as they were), and one whose words are gone is dropped.
+function syncPicks(A = S.A) {
+  const t = A?.t; if (!t?.selection || !S.material) return;
+  const now = Object.fromEntries(Object.keys(t.selection).flatMap((sec) => (S.material[sec] || []).filter((e) => e.id).map((e) => [e.id, [...e.achievements]])));
+  for (const sel of [...Object.values(t.selection), A.unticked || {}]) for (const id of Object.keys(sel)) {
+    const cur = now[id], old = t.words?.[id];
+    if (!cur) { delete sel[id]; continue; }
+    const place = (i) => !old || (old.length === cur.length && (old[i] === cur[i] || !cur.includes(old[i]))) ? i : cur.indexOf(old[i]);
+    sel[id] = sel[id].map(place).filter((i, k, all) => i >= 0 && i < cur.length && all.indexOf(i) === k);
+  }
+  t.words = now;
+  t.skills = (t.skills || []).filter((x) => S.material.skills.includes(x));
+}
+// A short mark of the material a CV was made from, to tell later whether it has changed.
+function markOf(m) {
+  let h = 5381;
+  for (const c of JSON.stringify([m.details, ...Object.keys(SECTION).map((k) => m[k]), ...Object.keys(LISTS).map((k) => m[k])])) h = (h * 33 + c.codePointAt(0)) >>> 0;
+  return h.toString(36);
+}
+async function saveMaterial() {
+  addDrafts();
+  const out = await api("save_material", { material: S.material });
+  S.material = out.material; S.dirty = false; syncPicks();
+  return out;
+}
+// Matching and making a CV work from the saved material, so edits not saved yet are saved first.
+async function savedFirst() { if (S.dirty) { await saveMaterial(); toast("My material was saved too"); } }
+
 const APP = {
   job() {
     const A = S.A;
@@ -643,9 +678,12 @@ const APP = {
     const reqs = t.requirements || [];
     const n = (s) => reqs.filter((r) => r.status === s).length;
     const sel = t.selection;
+    const off = (key) => (A.hide || []).includes(key);
+    const offCard = (key) => `<section class="card"><header><h2>${CV_SECTIONS[key]}</h2><span class="muted">Left off this CV <button class="btn quiet" data-act="put-back" data-key="${key}" aria-label="Put ${CV_SECTIONS[key]} back">Put back</button></span></header></section>`;
     const roleCard = (sec, title) => {
       const items = S.material[sec] || [];
       if (!items.length) return "";
+      if (off(sec)) return offCard(sec);
       return `<section class="card"><header><h2>${title}</h2><span class="muted">Ticked items go on the CV</span></header>
         ${items.some((e) => sel[sec][e.id]?.length > 1) ? `<p class="hint">Drag, or use Up and Down, to put the best first.</p>` : ""}
         ${items.map((e) => {
@@ -661,23 +699,24 @@ const APP = {
     return `<div class="wrap">
       <div class="col">
         ${errorNote()}
+        ${A.adChanged ? `<div class="note warn"><div><b>The ad changed since this match.</b> Go back to the job and match again.</div></div>` : ""}
         ${A.stale ? `<div class="note warn"><div><b>Your material changed since this match.</b> Check the picks, or go back to the job and match again.</div></div>` : ""}
         <section class="card">
           <header><h2>What the ad asks for</h2><span class="muted">${n("met")} met, ${n("partial")} partly, ${n("missing")} missing</span></header>
           <ul class="reqs">${reqs.map((r) => {
             const [label, cls] = STATUS[r.status] || STATUS.missing;
-            const ev = r.shown;
+            const ev = same(r.shown, r.text) ? "" : r.shown;
             return `<li><span class="pill ${cls}">${label}</span><div><b>${esc(r.text)}</b>${ev ? `<small>${esc(ev)}</small>` : r.status === "missing" ? `<small>Not in your material, so the CV leaves it out.</small>` : ""}</div></li>`;
           }).join("")}</ul>
         </section>
         ${t.notes ? `<div class="note warn"><div><b>Worth knowing:</b> ${esc(t.notes)}</div></div>` : ""}
-        <section class="card"><header><h2>Summary</h2><span class="muted">Top of the CV</span></header>
-          <textarea class="textarea" data-t="summary" style="min-height:96px">${esc(t.summary)}</textarea></section>
+        ${off("summary") ? offCard("summary") : `<section class="card"><header><h2>Summary</h2></header>
+          <textarea class="textarea" data-t="summary" style="min-height:96px" aria-label="Summary">${esc(t.summary)}</textarea></section>`}
         ${roleCard("experience", "Experience")}
         ${roleCard("projects", "Projects")}
         ${roleCard("volunteering", "Volunteering")}
-        <section class="card"><header><h2>Skills</h2><span class="muted">${plural(t.skills.length, "skill")} on the CV</span></header>
-          <div class="chips">${S.material.skills.map((s) => `<button class="chip toggle${t.skills.includes(s) ? " on" : ""}" data-act="toggle-skill" data-skill="${esc(s)}" aria-pressed="${t.skills.includes(s)}">${esc(s)}</button>`).join("")}</div></section>
+        ${off("skills") ? offCard("skills") : !S.material.skills.length ? "" : `<section class="card"><header><h2>Skills</h2><span class="muted">${plural(t.skills.length, "skill")} on the CV</span></header>
+          <div class="chips">${S.material.skills.map((s) => `<button class="chip toggle${t.skills.includes(s) ? " on" : ""}" data-act="toggle-skill" data-skill="${esc(s)}" aria-pressed="${t.skills.includes(s)}">${esc(s)}</button>`).join("")}</div></section>`}
         <section class="card"><header><h2>Cover letter</h2><span class="muted">Between \u201cDear Hiring Manager,\u201d and \u201cKind regards\u201d</span></header>
           <textarea class="textarea letter" data-t="cover_letter">${esc(t.cover_letter)}</textarea></section>
       </div>
@@ -706,15 +745,7 @@ const APP = {
       </section>
       <aside class="aside">
         ${errorNote()}
-        ${A.edited && !S.busy ? `<div class="note warn"><div>You changed what\u2019s included since this CV was made. <button class="btn quiet sm" data-act="build">Make it again</button></div></div>` : ""}
-        <section class="card">
-          <header><h2>Files</h2><span class="muted">In your CV Builder folder</span></header>
-          <ul class="files">
-            <li title="${esc(base(A.files?.cv))}"><span>CV</span><button class="btn quiet sm" data-act="open-file" data-path="${esc(A.files?.cv || "")}">Open</button></li>
-            ${A.files?.letter ? `<li title="${esc(base(A.files.letter))}"><span>Cover letter</span><button class="btn quiet sm" data-act="open-file" data-path="${esc(A.files.letter)}">Open</button></li>` : ""}
-          </ul>
-          <div><button class="btn secondary" data-act="open-file" data-path="${esc(A.folder || "")}">Show in folder</button></div>
-        </section>
+        ${(A.edited || A.stale) && !S.busy ? `<div class="note warn"><div>${A.edited ? "You changed what\u2019s included" : "Your material changed"} since this CV was made. <button class="btn quiet sm" data-act="build">Make it again</button></div></div>` : ""}
         <section class="card">
           <header><h2>Layout</h2></header>
           <p class="hint">Changes here make this CV and cover letter again.</p>
@@ -723,6 +754,14 @@ const APP = {
           ${sectionList()}
           ${onePageCheck()}
           ${leftOutNote()}
+        </section>
+        <section class="card">
+          <header><h2>Files</h2><span class="muted">In your CV Builder folder</span></header>
+          <ul class="files">
+            <li title="${esc(base(A.files?.cv))}"><span>CV</span><button class="btn quiet sm" data-act="open-file" data-path="${esc(A.files?.cv || "")}">Open</button></li>
+            ${A.files?.letter ? `<li title="${esc(base(A.files.letter))}"><span>Cover letter</span><button class="btn quiet sm" data-act="open-file" data-path="${esc(A.files.letter)}">Open</button></li>` : ""}
+          </ul>
+          <div><button class="btn secondary" data-act="open-file" data-path="${esc(A.folder || "")}">Show in folder</button></div>
         </section>
         <section class="card">
           <header><h2>Can employers’ systems read it?</h2></header>
@@ -769,11 +808,11 @@ function sectionList() {
   const lost = ["education", "skills"].filter((k) => hide.includes(k) && rows.includes(k)).map((k) => CV_SECTIONS[k].toLowerCase());
   return `<div class="sections" role="group" aria-labelledby="sections-h">
     <div class="sections-top"><b id="sections-h">Sections</b>${moved ? `<button class="btn quiet sm" data-act="reset-sections">Reset</button>` : ""}</div>
-    <p class="muted">Drag to reorder, or use Up and Down. Untick a section to leave it off. Your order and what you leave off are kept for your next application.</p>
+    <p class="muted">Drag to reorder, or use Up and Down. Untick a section to leave it off.${S.A.reopened ? "" : " Your order and what you leave off are kept for your next application."}</p>
     <ul class="sort" data-sortable="sections">${rows.map((k, i) => `<li data-sort="${k}">
       <label class="check"><input type="checkbox" data-act-change="section" value="${k}" ${k === "experience" ? "checked disabled" : hide.includes(k) ? "" : "checked"}><span>${CV_SECTIONS[k]}${k === "experience" ? ` <span class="muted">Always on</span>` : ""}</span></label>
       ${moves(CV_SECTIONS[k], i, rows.length, `data-act="move-section" data-key="${k}"`)}</li>`).join("")}</ul>
-    ${lost.length ? `<p class="note warn"><span>Many employers' systems look for ${lost.join(" and ")}. Leave ${lost.length > 1 ? "them" : "it"} off only if you are sure.</span></p>` : ""}</div>`;
+    ${lost.length ? `<p class="note warn"><span>Many employers’ systems look for ${lost.join(" and ")}. Leave ${lost.length > 1 ? "them" : "it"} off only if you are sure.</span></p>` : ""}</div>`;
 }
 // Up and Down for one row of a list that can also be dragged.
 function moves(name, i, n, attrs) {
@@ -784,7 +823,7 @@ function moves(name, i, n, attrs) {
 function setSections(rows) {
   const left = [...rows];
   S.A.order = sectionOrder().map((k) => rows.includes(k) ? left.shift() : k);
-  localStorage.setItem("cvb.order", JSON.stringify(S.A.order));
+  remember("cvb.order", JSON.stringify(S.A.order)); S.A.tab = "cv";
   render(); return ACTIONS.build();
 }
 function moveIn(list, item, dir) {
@@ -826,8 +865,11 @@ function endDrag(keep) {
   document.addEventListener("click", eat, { capture: true, once: true }); setTimeout(() => document.removeEventListener("click", eat, true));
   if (!keep) return render();
   const order = [...d.list.querySelectorAll(":scope > [data-sort]")].map((x) => x.dataset.sort);
-  if (d.list.dataset.sortable === "sections") return String(order) === String(sectionOrder().filter(onCv)) ? undefined : setSections(order);
-  setPicks(d.list.dataset.sec, d.list.dataset.id, order.map(Number));
+  const list = d.list.dataset;
+  if (list.sortable === "sections") { if (String(order) !== String(sectionOrder().filter(onCv))) setSections(order); }
+  else if (list.sortable === "items") { const was = S.material[list.key]; if (order.some((x, i) => +x !== i)) { S.material[list.key] = order.map((i) => was[i]); editedMaterial(); d.redraw = true; } }
+  else setPicks(list.sec, list.id, order.map(Number));
+  if (d.redraw) render();
 }
 document.addEventListener("pointerup", () => endDrag(true));
 document.addEventListener("pointercancel", () => endDrag(false));
@@ -862,11 +904,12 @@ function leftOutNote() {
 function coverage() {
   const t = S.A.t; const reqs = t.requirements || [];
   const n = (s) => reqs.filter((r) => r.status === s).length;
-  const has = (sec) => Object.keys(t.selection[sec]).length;
+  const off = (sec) => (S.A.hide || []).includes(sec);
+  const has = (sec) => off(sec) ? 0 : Object.keys(t.selection[sec]).length;
   const picked = [has("experience") ? plural(has("experience"), "role") : "", has("projects") ? plural(has("projects"), "project") : "", has("volunteering") ? plural(has("volunteering"), "volunteering role") : ""].filter(Boolean);
   const also = ["education", "certifications", "languages", "awards", "publications", "interests"].filter((k) => onCv(k) && !(S.A.hide || []).includes(k)).map((k) => CV_SECTIONS[k].toLowerCase());
-  const ach = Object.values(t.selection).reduce((k, sec) => k + Object.values(sec).reduce((a, l) => a + l.length, 0), 0);
-  const over = ach > 16;
+  const ach = Object.entries(t.selection).reduce((k, [name, sec]) => off(name) ? k : k + Object.values(sec).reduce((a, l) => a + l.length, 0), 0);
+  const long = ach + has("experience") + has("projects") + has("volunteering") > 20; // about a page and a half or more
   return `<section class="card"><header><h2>This application</h2></header>
     <dl class="sum">
       <div><dt>The ad asks for</dt><dd>${n("met")} met, ${n("partial")} partly, ${n("missing")} missing</dd></div>
@@ -874,8 +917,7 @@ function coverage() {
       ${also.length ? `<div><dt>Also on it, in full</dt><dd class="list">${also.join(", ")}</dd></div>` : ""}
       ${S.A.pages?.cv ? `<div><dt>When last made</dt><dd>${plural(S.A.pages.cv.length, "page")}</dd></div>` : ""}
     </dl>
-    <p class="muted" style="margin:0">${also.length ? "Whole sections can be left off on Documents. " : ""}${!over ? "One page holds about 12 to 16 achievements."
-      : S.A.onePage ? "One page holds about 12 to 16 achievements, so the ones that match this job least are left out to fit." : "This may run to two pages, which is fine for a long career. One page holds about 12 to 16 achievements."}</p>
+    <p class="muted" style="margin:0">${also.length ? "Whole sections can be left off on Documents. " : ""}${long && !S.A.onePage ? "This may run to two pages, which is fine for a long career." : ""}</p>
     ${onePageCheck()}
   </section>`;
 }
@@ -894,9 +936,9 @@ const ZOOMS = [0.6, 0.8, 1, 1.25, 1.5, 2];
 
 // ---- actions ----------------------------------------------------------------
 // The focused control as a selector, so a re-render can put keyboard focus back on it.
-function focusedSelector() {
-  const el = document.activeElement;
+function focusedSelector(el = document.activeElement) {
   if (!el || el === document.body || !$("#root").contains(el)) return null;
+  if (el.type === "radio") return `input[name="${el.name}"][value="${el.value}"]`;
   for (const k of ["actChange", "act", "app", "path", "chip", "t"]) {
     if (!el.dataset?.[k]) continue;
     const attr = k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
@@ -928,24 +970,31 @@ async function loadFile(file) {
   if (file.size > 15 * 1024 * 1024) { S.error = "That file is over 15 MB. Export your CV as a smaller PDF and try again."; render(); return; }
   const data = await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = bad; r.readAsDataURL(file); });
   await run("Opening your CV", async () => {
-    S.file = { name: file.name, ...(await api("read_cv", { name: file.name, data })) }; S.prompt = null; S.copied = false; S.reply = "";
+    S.file = { name: file.name, ...(await api("read_cv", { name: file.name, data })) }; S.prompt = null; S.copied = false; S.reply = ""; S.read = false;
   });
 }
 
+// In setup: reading a CV, or starting from scratch, replaces what is there already.
+async function mayReplace(by) {
+  if (!S.material || !(hasContent(S.material) || S.material.details.name)) return true;
+  return (await ask({ title: "Replace what you have so far?", text: `Your details, and anything you corrected or added, would be ${by}.`,
+    buttons: [["cancel", "Cancel", "quiet"], ["replace", "Replace", "danger"]], focus: "cancel" })) === "replace";
+}
+
 function accept(material) {
-  S.material = material; S.scratch = false;
+  S.material = material; S.scratch = false; S.read = true;
   setupGo("review");
 }
 
 function setupGo(step) {
   if (S.material) addDrafts();
   if (step === "finish") return run("Saving your material", async () => {
-    const out = await api("save_material", { material: S.material });
-    S.material = out.material; S.counts = out.counts; S.dirty = false;
+    S.counts = (await saveMaterial()).counts;
     const tpl = S.template || S.status?.template;
     if (tpl && S.status) S.status.template = (await api("save_template", { template: tpl })).template;
     S.step = "done";
   });
+  S.maxStep = Math.max(S.maxStep || 0, SETUP_STEPS.findIndex(([k]) => k === step));
   S.step = step; S.error = null; S.fieldError = null; render(); $("#main").scrollTop = 0;
   say(`Step: ${SETUP_STEPS.find(([k]) => k === step)?.[1] || "Done"}`);
 }
@@ -973,7 +1022,9 @@ function addDrafts() {
 
 function editedMaterial() {
   S.dirty = true;
-  if (S.A?.t) S.A.stale = true;
+  if (!S.A) return;
+  S.A.prompt = null; S.A.copied = false; // a copied prompt holds the material as it was
+  if (S.A.t) { S.A.stale = true; syncPicks(); }
 }
 
 function jobReady() {
@@ -1044,16 +1095,20 @@ const ACTIONS = {
     S.route = "chat"; if (S.A) S.A.route = "chat";
     toast("Key removed. CV Builder uses the free Claude chat route."); render(); refreshSettings("[data-act=settings-close]");
   },
-  "read-key": () => run("Claude is reading your CV", async (alive) => { const m = await api("import_with_key", { text: S.file.text }); if (alive()) accept(m); }, { cancel: true }),
+  "read-key": async () => (await mayReplace("replaced with what Claude reads")) && run("Claude is reading your CV", async (alive) => { const m = await api("import_with_key", { text: S.file.text }); if (alive()) accept(m); }, { cancel: true }),
   "cancel-run": () => { runSeq++; S.busy = null; S.canCancel = false; render(); say("Stopped"); },
   "copy-prompt": () => copyPrompt(async () => (await api("import_prompt", { text: S.file.text })).prompt, S),
-  "read-reply": () => {
+  "read-reply": async () => {
     const reply = $("#replyInput").value.trim();
     if (!reply) { fieldProblem("reply", "Paste Claude's reply into the box first.", "#replyInput"); return; }
     S.reply = reply;
+    if (!(await mayReplace("replaced with what Claude read"))) return;
     return run("Reading Claude's reply", async () => accept(await api("parse_import_reply", { reply })), { field: "reply" });
   },
-  scratch: () => { S.material = emptyMaterial(); S.file = null; S.scratch = true; setupGo("review"); },
+  scratch: async () => {
+    if (!(await mayReplace("cleared"))) return;
+    S.material = emptyMaterial(); S.file = null; S.scratch = true; S.read = true; setupGo("review");
+  },
   "setup-goto": (el) => setupGo(el.dataset.to),
   "enter-app": async () => { S.mode = "app"; S.screen = "new"; S.A = newApp(); await refreshApps(); render("[data-app=company]"); },
   // material editing
@@ -1087,9 +1142,7 @@ const ACTIONS = {
   },
   "dismiss-flag": (el) => { S.material.flags.splice(+el.dataset.i, 1); editedMaterial(); render(); },
   "save-material": () => run("Saving your material", async () => {
-    addDrafts();
-    const out = await api("save_material", { material: S.material });
-    S.material = out.material; S.dirty = false; toast("Material saved");
+    await saveMaterial(); toast("Material saved");
   }),
   // app
   screen: async (el) => {
@@ -1113,21 +1166,21 @@ const ACTIONS = {
     S.dirty = hasContent(S.material);
     ACTIONS["enter-app"]();
   },
-  "fetch-job": () => run("Getting the ad", async () => { S.A.job = (await api("fetch_job", { url: S.A.link })).text; toast("Ad copied in. Check it is the right job."); }),
+  "fetch-job": () => run("Getting the ad", async () => { S.A.job = (await api("fetch_job", { url: S.A.link })).text; S.A.prompt = null; S.A.copied = false; S.A.adChanged = !!S.A.t; toast("Ad copied in. Check it is the right job."); }),
   match: () => {
     if (!jobReady()) return;
     return run("Claude is matching the ad to your material", async (alive) => {
-      const t = await api("tailor_with_key", appArgs()); if (!alive()) return;
-      S.A.t = keepEvidence(t); S.A.stale = false; S.A.edited = true; S.A.unticked = null; appStep("match");
+      await savedFirst(); const t = await api("tailor_with_key", appArgs()); if (!alive()) return;
+      S.A.t = keepEvidence(t); S.A.stale = S.A.adChanged = false; S.A.edited = true; S.A.unticked = null; syncPicks(); appStep("match");
     }, { cancel: true });
   },
-  "copy-match": () => { if (jobReady()) copyPrompt(async () => (await api("tailor_prompt", appArgs())).prompt, S.A); },
+  "copy-match": () => { if (jobReady()) copyPrompt(async () => { await savedFirst(); return (await api("tailor_prompt", appArgs())).prompt; }, S.A); },
   "read-match": () => {
     if (!jobReady()) return;
     const reply = $("#replyInput").value.trim();
     if (!reply) { fieldProblem("reply", "Paste Claude's reply into the box first.", "#replyInput"); return; }
     S.A.reply = reply;
-    return run("Reading Claude's reply", async () => { S.A.t = keepEvidence(await api("parse_tailor_reply", { reply })); S.A.stale = false; S.A.edited = true; S.A.unticked = null; appStep("match"); }, { field: "reply" });
+    return run("Reading Claude's reply", async () => { S.A.t = keepEvidence(await api("parse_tailor_reply", { reply })); S.A.stale = S.A.adChanged = false; S.A.edited = true; S.A.unticked = null; syncPicks(); appStep("match"); }, { field: "reply" });
   },
   "toggle-skill": (el) => {
     const s = el.dataset.skill; const list = S.A.t.skills; const i = list.indexOf(s);
@@ -1138,23 +1191,28 @@ const ACTIONS = {
     if (S.busy) { S.pendingBuild = true; return; }
     if (!S.A.company.trim()) { S.error = "Add the company name on the Job step first."; render(); return; }
     return run(S.A.onePage ? "Making your CV and fitting it on one page" : "Making your CV and cover letter", async () => {
+      await savedFirst(); S.A.t.made = markOf(S.material);
       const out = await api("build_documents", { ...appArgs(), job_link: S.A.link, tailored: S.A.t, folder: S.A.folder, created: S.A.created,
                                                    template: S.A.template || S.status?.template, one_page: !!S.A.onePage,
                                                    hide: S.A.hide || [], order: sectionOrder() });
       Object.assign(S.A, { folder: out.folder, files: out.files, ats: out.ats, pages: out.pages, created: out.created,
-                           leftOut: out.left_out || [], compact: !!out.compact, edited: false });
+                           leftOut: out.left_out || [], compact: !!out.compact, edited: false, stale: false });
       say(`Done: ${plural(out.pages.cv.length, "page")}`);
       await refreshApps();
       if (S.A.step !== "docs") { S.A.tab = "cv"; appStep("docs"); } // else a layout change: stay where the user is
     });
+  },
+  "put-back": (el) => {
+    S.A.hide = S.A.hide.filter((k) => k !== el.dataset.key); remember("cvb.hide", JSON.stringify(S.A.hide));
+    S.A.edited = true; render();
   },
   "move-section": (el) => {
     const rows = moveIn(sectionOrder().filter(onCv), el.dataset.key, +el.dataset.dir);
     if (rows) return setSections(rows);
   },
   "reset-sections": () => {
-    S.A.order = null; S.A.hide = []; localStorage.removeItem("cvb.order"); localStorage.removeItem("cvb.hide");
-    render(); return ACTIONS.build();
+    S.A.order = null; S.A.hide = []; S.A.tab = "cv"; remember("cvb.order", null); remember("cvb.hide", null);
+    render("[data-act-change=section]:not([disabled])"); return ACTIONS.build();
   },
   "move-ach": (el) => {
     const { sec, id, i, dir } = el.dataset; const order = moveIn(S.A.t.selection[sec][id], +i, +dir);
@@ -1222,7 +1280,9 @@ const openApp = (folder) => run("Opening the application", async () => {
     if (rec.version === 2 && rec.tailored) {
       S.A = { ...newApp(), company: rec.company, role: rec.role, link: rec.job_link || "", job: rec.job_description || "", t: keepEvidence(rec.tailored),
               folder: rec.folder, files: rec.files, ats: rec.ats, pages: rec.pages, created: rec.created, template: rec.template || "classic", step: "docs",
-              onePage: !!rec.one_page, leftOut: rec.left_out || [], compact: !!rec.compact, hide: rec.hide || [], order: rec.order || USUAL };
+              onePage: !!rec.one_page, leftOut: rec.left_out || [], compact: !!rec.compact, hide: rec.hide || [], order: rec.order || USUAL,
+              reopened: true, stale: !!rec.tailored.made && rec.tailored.made !== markOf(S.material) };
+      syncPicks();
     } else {
       S.A = { ...newApp(), company: rec.company || "", role: rec.role || "", link: rec.job_link || "", job: rec.job_description || "" };
       toast("Made with the old version: match it again to make new documents.");
@@ -1232,8 +1292,23 @@ const openApp = (folder) => run("Opening the application", async () => {
 // ---- events -----------------------------------------------------------------
 document.addEventListener("click", (ev) => {
   const el = ev.target.closest("[data-act]");
-  if (el && !el.disabled) { ev.preventDefault(); if (S.material) addDrafts(); ACTIONS[el.dataset.act]?.(el); }
+  if (el && !el.disabled) { ev.preventDefault(); if (S.material) addDrafts(); (/^move-/.test(el.dataset.act) ? moveClick(ev, el) : ACTIONS[el.dataset.act]?.(el)); }
 });
+// Up or Down: the page scrolls with the row, so it stays under the pointer. Where it cannot, a
+// second press on the same spot still moves the same row, not the one now lying there.
+let lastMove = null;
+function moveClick(ev, el) {
+  const again = ev.detail && lastMove && ev.timeStamp - lastMove.time < 1500 && Math.hypot(ev.clientX - lastMove.x, ev.clientY - lastMove.y) < 4;
+  if (again) { lastMove.time = ev.timeStamp; el = lastMove.sel && $(lastMove.sel); }
+  if (!el || el.disabled) return;
+  // Found again by what it moves, not by focus: a click does not focus a button on a Mac.
+  const d = el.dataset, y = el.getBoundingClientRect().top;
+  const sel = d.act === "move-item" ? `[data-act="move-item"][data-key="${d.key}"][data-i="${+d.i + +d.dir}"][data-dir="${d.dir}"]` : focusedSelector(el);
+  ACTIONS[el.dataset.act](el);
+  const now = $(sel);
+  if (now && ev.detail) $("#main").scrollTop += now.getBoundingClientRect().top - y;
+  lastMove = { time: ev.timeStamp, x: ev.clientX, y: ev.clientY, sel };
+}
 function refreshHead() {
   // First edit in My material: show "Unsaved" and enable Save without re-rendering under the caret.
   const b = $("[data-act=save-material]"); if (b) b.disabled = false;
@@ -1266,6 +1341,7 @@ document.addEventListener("input", (ev) => {
   }
   if (el.dataset.app) {
     const k = el.dataset.app; S.A[k] = el.value; S.A.prompt = null;
+    if (k === "job" && S.A.t) S.A.adChanged = true;
     if (S.A.copied) { S.A.copied = false; refreshFoot(); } // the copied prompt no longer matches
     if (k === "link") { const b = $("[data-act=fetch-job]"); if (b) b.disabled = !el.value.trim(); }
     if (k === "company" || k === "role") {
@@ -1295,14 +1371,14 @@ document.addEventListener("change", (ev) => {
   if (el.dataset.actChange === "doc-tpl") { S.A.template = el.value; return ACTIONS.build(); }
   if (el.dataset.actChange === "section") {
     const hide = new Set(S.A.hide || []); el.checked ? hide.delete(el.value) : hide.add(el.value);
-    S.A.hide = [...hide]; localStorage.setItem("cvb.hide", JSON.stringify(S.A.hide));
+    S.A.hide = [...hide]; remember("cvb.hide", JSON.stringify(S.A.hide)); S.A.tab = "cv";
     return ACTIONS.build();
   }
   if (el.dataset.actChange === "one-page") {
-    S.A.onePage = el.checked; localStorage.setItem("cvb.onePage", el.checked ? "1" : "0");
+    S.A.onePage = el.checked; remember("cvb.onePage", el.checked ? "1" : "0");
     return S.A.step === "docs" ? ACTIONS.build() : undefined;
   }
-  if (el.name === "route") { (S.mode === "setup" ? S : S.A).route = el.value; S.route = el.value; S.error = null; render(); }
+  if (el.name === "route") { (S.mode === "setup" ? S : S.A).route = el.value; S.route = el.value; S.error = null; if (S.mode === "setup" && S.file) S.read = false; render(); }
   if (el.id === "fileInput") loadFile(el.files[0]);
   const act = el.dataset.actChange;
   if (act === "toggle-ach") {
@@ -1385,8 +1461,7 @@ function windowFrame() {
         buttons: [["cancel", "Cancel", "quiet"], ["discard", "Close without saving", "secondary"], ["save", "Save and close", "primary"]] });
       if (choice === "cancel") return false;
       if (choice === "save") {
-        addDrafts();
-        try { const out = await api("save_material", { material: S.material }); S.material = out.material; S.dirty = false; render(); }
+        try { await saveMaterial(); render(); }
         catch (e) { toast(`Could not save: ${e.message}`); return false; }
       }
     }

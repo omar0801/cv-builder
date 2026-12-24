@@ -490,7 +490,14 @@ pub fn ats_from_text(text: &str, pages: usize, m: &Value, requirements: &Value) 
     // In the order a machine meets them; headings may print in capitals.
     let found: Vec<&str> =
         text.lines().filter_map(|l| HEADINGS.iter().map(|(_, h)| *h).find(|h| l.trim().eq_ignore_ascii_case(h))).collect();
-    add(found.len() >= 3, "Standard section headings".into(), found.join(", "));
+    // The ones those systems look for, when there is something to put under them.
+    let absent: Vec<&str> = [("experience", "Experience"), ("education", "Education"), ("skills", "Skills")]
+        .into_iter().filter(|(k, h)| m[*k].as_array().is_some_and(|a| !a.is_empty()) && !found.contains(h)).map(|(_, h)| h).collect();
+    add(
+        found.len() >= 3 && absent.is_empty(),
+        "Standard section headings".into(),
+        if absent.is_empty() { found.join(", ") } else { format!("{}. Left off: {}.", found.join(", "), absent.join(", ")) },
+    );
     let joined = text.chars().any(is_ligature);
     // Some fonts give a typed hyphen back as U+2010 or U+2011, which breaks links and keywords.
     let odd_hyphen = |c: char| c == '\u{2010}' || c == '\u{2011}';
