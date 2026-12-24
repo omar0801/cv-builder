@@ -110,7 +110,7 @@ fn clean_junk(tex: &Path, keep_log: bool) {
     }
 }
 
-const NETWORK_MESSAGE: &str = "Tectonic could not download the LaTeX files it needs. The first PDF build needs an internet connection; later builds work offline.";
+pub const NETWORK_MESSAGE: &str = "Making the first PDF needs the internet, to fetch what it is set with. Connect, then try again. After that it works offline.";
 
 /// Typeset `tex` into a PDF beside it. Returns the PDF's path, or the first error to show.
 pub fn compile(tex: &Path) -> std::result::Result<PathBuf, String> {
@@ -154,7 +154,7 @@ pub fn compile(tex: &Path) -> std::result::Result<PathBuf, String> {
     clean_junk(tex, true);
     if !in_time {
         return Err(match engine {
-            Engine::Tectonic(_) => "Tectonic timed out. The first build downloads LaTeX files; check your connection.".into(),
+            Engine::Tectonic(_) => NETWORK_MESSAGE.into(),
             Engine::Pdflatex(_) => "pdflatex timed out. If you use MiKTeX, it may be waiting to install a missing package: allow automatic package installation in the MiKTeX Console, then try again.".into(),
         });
     }

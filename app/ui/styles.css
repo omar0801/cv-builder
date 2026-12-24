@@ -26,7 +26,7 @@
   --brand: #635BFF; --brand-hover: #5248F0; --brand-press: #463CDB;
   --ok: #0E6245; --ok-tint: #CBF4C9;
   --warn-ink: #7A4D00; --warn-tint: #FFF8E6; --warn-line: #F5D88E;
-  --bad-ink: #A41C3A; --bad-tint: #FFF0F2; --bad-line: #F7B5C1;
+  --bad-ink: #A41C3A; --bad-tint: #FFF0F2;
   --control-shadow: 0 0 0 1px rgba(0, 0, 0, .15); --paper-shadow: 0 2px 8px rgba(0, 0, 0, .12);
   --placeholder: #737378; --row-hover: rgba(0, 0, 0, .03); --wash: rgba(0, 0, 0, .05); --wash-press: rgba(0, 0, 0, .1); --toast: #1D1D1F;
   --radius: 12px; --radius-sm: 7px;
@@ -48,7 +48,7 @@
 
   --ok: #7BE0A8; --ok-tint: #12392B;
   --warn-ink: #F3C86B; --warn-tint: #2E240E; --warn-line: #5A4718;
-  --bad-ink: #FF9AAD; --bad-tint: #36141E; --bad-line: #6A2739;
+  --bad-ink: #FF9AAD; --bad-tint: #36141E;
   --control-shadow: 0 0 0 1px rgba(255, 255, 255, .16); --paper-shadow: 0 0 0 1px rgba(0, 0, 0, .4), 0 4px 14px rgba(0, 0, 0, .45);
   --placeholder: #98989D; --row-hover: rgba(255, 255, 255, .04); --wash: rgba(255, 255, 255, .08); --wash-press: rgba(255, 255, 255, .14); --toast: #3A3A3C;
 }
@@ -156,10 +156,11 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 
 /* ---- notices ---- */
 .note { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; border-radius: var(--radius-sm); padding: 10px 12px; }
-.note.warn { background: var(--warn-tint); box-shadow: 0 0 0 1px var(--warn-line); color: var(--warn-ink); }
-.note.bad { background: var(--bad-tint); box-shadow: 0 0 0 1px var(--bad-line); color: var(--bad-ink); }
+.note.warn { background: var(--warn-tint); color: var(--warn-ink); }
+.note.bad { background: var(--bad-tint); color: var(--bad-ink); }
 .note.info { background: var(--accent-tint); color: var(--accent-ink); }
 .note b { font-weight: 600; }
+.note.bad { scroll-margin: 40px; } /* clear of the header's fade when it is scrolled to */
 .note ul { margin: 4px 0 0; padding-left: 18px; }
 .note.ok { background: var(--ok-tint); color: var(--ok); }
 /* Fit on one page: the setting and what it left out, in the Layout and This application cards. */
@@ -400,6 +401,8 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .files li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--ink-2); }
 .files li span { overflow-wrap: anywhere; }
+.files .btn.quiet { margin-right: -10px; } /* its word, not its box, ends where the card's text does */
+.col > div > .btn.quiet:only-child, .hint .btn.quiet { margin-left: -8px; }
 .seg { display: flex; box-shadow: 0 0 0 1px var(--line); border-radius: var(--radius-sm); }
 .seg button, .prev > header > .muted { white-space: nowrap; }
 .seg button { border: 0; background: transparent; padding: 5px 14px; font-size: 13px; font-weight: 500; color: var(--ink-4); border-radius: var(--radius-sm); }
@@ -418,7 +421,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .table tbody tr { cursor: pointer; }
 .row-acts { display: flex; gap: 4px; justify-content: flex-end; align-items: center; }
 .row-acts .btn.quiet { opacity: 0; }
-.table tr:hover .row-acts .btn.quiet, .table tr:focus-within .row-acts .btn.quiet { opacity: 1; }
+.touch .row-acts .btn.quiet, .table tr:hover .row-acts .btn.quiet, .table tr:focus-within .row-acts .btn.quiet { opacity: 1; }
 .search { max-width: 360px; }
 .pad { padding: 16px 20px; margin: 0; }
 .table b { font-weight: 600; }

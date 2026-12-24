@@ -147,7 +147,7 @@ impl Drop for WorkDir {
 /// Refuse early when a document is open in a program that would not let it be replaced.
 fn check_free(path: &Path) -> Result<()> {
     if path.exists() && std::fs::OpenOptions::new().write(true).open(path).is_err() {
-        return user(format!("{} is open in another program. Close it there, then make it again.", path.file_name().unwrap_or_default().to_string_lossy()));
+        return user(format!("Your documents were not changed: {} is open in another program. Close it there, then make it again.", path.file_name().unwrap_or_default().to_string_lossy()));
     }
     Ok(())
 }
@@ -165,6 +165,16 @@ fn put_files(from: &[PathBuf], folder: &Path) -> Result<Vec<PathBuf>> {
             .map_err(io_err(&format!("Could not save {}", t.file_name().unwrap_or_default().to_string_lossy())))?;
     }
     Ok(to)
+}
+
+/// A failed typesetting in the user's words; what the engine said goes to the log.
+fn not_made(what: &str, detail: &str) -> UserError {
+    eprintln!("the {what} could not be typeset: {detail}");
+    UserError(if detail == latex::NETWORK_MESSAGE {
+        detail.into()
+    } else {
+        format!("The {what} could not be made. Your picks are still here. Try again, and if it keeps happening, reinstall CV Builder.")
+    })
 }
 
 /// Write and typeset the CV and cover letter for one application, check the CV, save the record.
@@ -215,7 +225,7 @@ fn build_documents(args: &Value) -> Result<Value> {
     let make = |sel: &Value, compact: bool| -> Result<(PathBuf, usize)> {
         let tex = compose::cv_tex_with(&m, sel, summary, &skills, tpl, &compose::CvOptions { compact, hide: &hide, order: &order });
         std::fs::write(&cv_tex, tex).map_err(io_err("Could not write the CV"))?;
-        let pdf = latex::compile(&cv_tex).map_err(|e| UserError(format!("The CV could not be typeset: {e}")))?;
+        let pdf = latex::compile(&cv_tex).map_err(|e| not_made("CV", &e))?;
         let n = pdf::text(&pdf)?.1;
         Ok((pdf, n))
     };
@@ -266,7 +276,7 @@ fn build_documents(args: &Value) -> Result<Value> {
         let letter_tex = work.0.join(format!("{prefix}_Cover_Letter.tex"));
         let tex = compose::letter_tex(&m, letter, company, chrono::Local::now().date_naive(), tpl);
         std::fs::write(&letter_tex, tex).map_err(io_err("Could not write the cover letter"))?;
-        letter_pdf = Some(latex::compile(&letter_tex).map_err(|e| UserError(format!("The cover letter could not be typeset: {e}")))?);
+        letter_pdf = Some(latex::compile(&letter_tex).map_err(|e| not_made("cover letter", &e))?);
     }
     let ats = compose::ats_check(&cv_pdf, &m, t.get("requirements").unwrap_or(&json!([])))?;
     let pictures = json!({"cv": pages(Some(&cv_pdf), 1000), "letter": pages(letter_pdf.as_deref(), 1000)});
@@ -302,7 +312,7 @@ fn build_documents(args: &Value) -> Result<Value> {
 fn load_application(args: &Value) -> Result<Value> {
     let folder = PathBuf::from(arg(args, "folder"));
     if !jobs::is_application(&folder) {
-        return user("This application is no longer there. Its folder may have been moved, renamed or deleted.");
+        return user("This application is no longer in your CV Builder folder. It may have been moved, renamed or deleted. If you moved it, put it back and open it again. Your other applications are not affected.");
     }
     let found = jobs::record(&folder);
     let (files, missing) = jobs::documents(&folder, found.as_ref());

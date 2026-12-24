@@ -59,8 +59,9 @@ const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const say = (msg) => { $("#live").textContent = msg; };
 const sayPlace = (name, at, n) => say(`${name}, ${at + 1} of ${n}`); // after a move, for a screen reader
 // A short message at the foot of the window. With `undo`, it carries an Undo button and stays longer.
+const clearToast = () => document.querySelectorAll(".toast").forEach((t) => t.remove()); // also when the user moves on
 function toast(msg, undo) {
-  document.querySelectorAll(".toast").forEach((t) => t.remove());
+  clearToast();
   const t = Object.assign(document.createElement("div"), { className: "toast", role: "status" });
   t.append(Object.assign(document.createElement("span"), { textContent: msg }));
   if (undo) {
@@ -124,7 +125,11 @@ function stepsBar(steps, at, act, reached = (i) => i < at) {
            : `<li class="${i === at ? "cur" : ""}"${i === at ? ' aria-current="step"' : ""} data-tauri-drag-region>${label}</li>`).join("")}</ol>`;
 }
 
-function errorNote() { return S.error ? `<div class="note bad" role="alert"><div>${esc(S.error)}</div></div>` : ""; }
+// S.errorAct = {msg, act, label, path}: the button that belongs with that message.
+function errorNote() {
+  const b = S.errorAct?.msg === S.error ? S.errorAct : null;
+  return S.error ? `<div class="note bad" role="alert"><div>${esc(S.error)}${b ? `<div class="note-acts"><button class="btn secondary sm" data-act="${b.act}" data-path="${esc(b.path || "")}">${b.label}</button></div>` : ""}</div></div>` : "";
+}
 
 // A problem with one field, shown under it: S.fieldError = {k, msg}, k naming the field.
 const fieldErr = (k) => S.fieldError?.k === k ? `<p class="field-err" id="err-${k}" role="alert">${esc(S.fieldError.msg)}</p>` : "";
@@ -239,7 +244,7 @@ const SETUP = {
       <div class="col">
         <div class="intro"><h2>Start with the CV you already have</h2>
           <p>Claude, an AI assistant, reads it into fields you can check and edit, so you never retype your work history. You can add more than fits on one CV afterwards.</p></div>
-        ${errorNote()}${st.material_damaged ? `<div class="note bad" role="alert"><div><b>Your saved material could not be read.</b> The file material.json in your CV Builder folder is damaged, or another program has it open. If you have a copy, put it back and try again. If you set up again instead, the damaged file is kept beside the new one.
+        ${errorNote()}${st.material_damaged ? `<div class="note bad" role="alert"><div><b>Your saved material could not be read.</b> Any applications you made are still in your CV Builder folder. Close any other program using the file material.json, then try again. If that does not work, set up again below: the old file is kept.
           <div class="note-acts"><button class="btn secondary sm" data-act="reload">Try again</button><button class="btn secondary sm" data-act="open-file" data-path="${esc(st.data_folder)}">Show folder</button></div></div></div>` : ""}${workingPanel("Nothing is saved until you check it. This usually takes under a minute:")}${fileCard}
         ${routeCard(S, "How should Claude read it?", action)}
         ${S.scratch ? "" : `<div><button class="btn quiet" data-act="scratch">No CV yet? Start from scratch</button></div>`}
@@ -477,7 +482,7 @@ function materialIndex() {
   return `<aside class="aside"><nav class="card index" aria-label="Sections of My material">
     <header><h2>Sections</h2></header>
     <ul>${rows.map(([id, label, n, f]) => `<li><a href="#${id}" data-act="jump" data-to="${id}"><span>${label}</span>${f ? `<span class="flag-dot"><span class="sr">, ${plural(f, "thing")} to check</span></span>` : ""}${n == null ? "" : `<span class="cnt">${n}</span>`}</a></li>`).join("")}</ul>
-    <p class="muted" style="margin:0"><span data-counts>${countsLine(materialCounts())}</span>. ${DEPTH_HINT}</p>
+    <p class="muted" style="margin:0">${DEPTH_HINT}</p>
   </nav></aside>`;
 }
 
@@ -525,6 +530,8 @@ function updateLine() {
 const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
 // Another saved application for the same company and role, other than the one open.
 const twin = (a) => S.apps.find((x) => x.folder !== a.folder && same(x.company, a.company) && same(x.role, a.role));
+// When it was made: the day, with the time where two for the same job share a day.
+const madeOn = (a) => when(a.created) + (S.apps.some((x) => x.folder !== a.folder && same(x.company, a.company) && same(x.role, a.role) && when(x.created) === when(a.created)) ? `, ${(a.created || "").slice(11, 16)}` : "");
 
 function appFrame() {
   const recent = S.apps.slice(0, 6);
@@ -533,7 +540,7 @@ function appFrame() {
   const at = open ? (recent.some((a) => a.folder === open) ? "recent" : "history") : S.screen;
   const cur = (on) => on ? ` on" aria-current="page` : "";
   const nav = (screen, label, extra = "") => `<button class="nav${cur(at === screen)}" data-act="screen" data-to="${screen}">${label}${extra}</button>`;
-  const sub = (a) => `${esc(a.role)}${twin(a) ? `${a.role ? ", " : ""}${when(a.created)}` : ""}`;
+  const sub = (a) => `${esc(a.role)}${twin(a) ? `${a.role ? ", " : ""}${madeOn(a)}` : ""}`;
   return `<div class="shell">
     <nav class="side" aria-label="Main">
       <div class="brand" data-tauri-drag-region></div>
@@ -551,7 +558,7 @@ function appFoot() {
   const A = S.A;
   const back = (to, label) => `<button class="btn secondary" data-act="app-step" data-to="${to}">${label}</button>`;
   if (A.step === "match") return foot(back("job", "Back to the job"), primary("Make CV and letter", "build", { busyLabel: "Making your CV" }));
-  if (A.step === "docs") return foot(A.t ? back("match", "Back to the match") : back("job", "Back to the job"), `<button class="btn secondary" data-act="open-file" data-path="${esc(A.folder || "")}">Show in folder</button>` + (A.missing.includes(A.tab) ? primary("Make it again", "build", { busyLabel: "Making it again" }) : primary(A.tab === "letter" ? "Open cover letter (PDF)" : "Open CV (PDF)", "open-file", { extra: `data-path="${esc((A.tab === "letter" ? A.files?.letter : A.files?.cv) || "")}"` })));
+  if (A.step === "docs") return foot(A.t ? back("match", "Back to the match") : A.missing.includes(A.tab) ? "" : back("job", "Back to the job"), `<button class="btn secondary" data-act="open-file" data-path="${esc(A.folder || "")}">Show in folder</button>` + (A.missing.includes(A.tab) ? (A.t ? primary("Make it again", "build", { busyLabel: "Making it again" }) : primary("Go to the job", "app-step", { extra: `data-to="job"` })) : primary(A.tab === "letter" ? "Open cover letter (PDF)" : "Open CV (PDF)", "open-file", { extra: `data-path="${esc((A.tab === "letter" ? A.files?.letter : A.files?.cv) || "")}"` })));
   return foot("", A.route === "key" ? primary("Match to my material", "match", { disabled: !S.status?.has_key, busyLabel: "Matching" })
                                     : chatPrimary(A, "read-match", "copy-match"));
 }
@@ -570,7 +577,7 @@ const SCREENS = {
   history() {
     const q = (S.appFilter || "").trim().toLowerCase();
     const shown = S.apps.filter((a) => !q || `${a.company} ${a.role}`.toLowerCase().includes(q));
-    const row = (a) => `<tr data-act="open-app" data-folder="${esc(a.folder)}"><td><b>${esc(a.company)}</b></td><td>${esc(a.role)}</td><td class="num">${when(a.created)}</td>
+    const row = (a) => `<tr data-act="open-app" data-folder="${esc(a.folder)}"><td><b>${esc(a.company)}</b></td><td>${esc(a.role)}</td><td class="num">${madeOn(a)}</td>
       <td class="end"><div class="row-acts">
         <button class="btn quiet sm" data-act="open-file" data-path="${esc(a.folder)}">Show in folder</button>
         <button class="btn quiet sm" data-act="rename-app" data-folder="${esc(a.folder)}" aria-label="Rename ${esc(a.company)}, ${esc(a.role)}">Rename</button>
@@ -770,7 +777,7 @@ const APP = {
     const z = S.zoom || 1;
     const base = (path) => (path || "").split(/[\\/]/).pop();
     const gone = A.missing.includes(A.tab), what = A.tab === "letter" ? "cover letter" : "CV";
-    const none = gone ? `<b>The ${what} is no longer in its folder</b><p>It may have been moved, renamed or deleted. Press Make it again below for a new one, made from your picks for this job.</p>`
+    const none = gone ? `<b>The ${what} is no longer in its folder</b><p>It may have been moved, renamed or deleted. ${A.t ? "Make it again makes a new CV and cover letter from your picks for this job." : "To make a new one, match the job again."}</p>`
       : `<b>The ${what} cannot be shown here</b><p>${A.t ? "Open the PDF to look at it, or make it again." : "Open the PDF to look at it."}</p>`;
     const again = `<button class="btn quiet sm" data-act="build">Make it again</button>`;
     const changed = (A.edited || A.stale) && !gone;
@@ -782,10 +789,10 @@ const APP = {
           <button role="tab" aria-selected="${A.tab === "cv"}" class="${A.tab === "cv" ? "on" : ""}" data-act="tab" data-to="cv">CV</button>
           <button role="tab" aria-selected="${A.tab === "letter"}" class="${A.tab === "letter" ? "on" : ""}" data-act="tab" data-to="letter" ${A.files?.letter || A.missing.includes("letter") ? "" : "disabled"}>Cover letter</button></div>
           <span class="muted">${S.busy ? `<span class="spin"></span>Updating` : pages.length ? plural(pages.length, "page") : ""}</span>
-          <div class="zoom" role="group" aria-label="Zoom">
+          ${pages.length ? `<div class="zoom" role="group" aria-label="Zoom">
             <button data-act="zoom" data-to="out" ${z <= ZOOMS[0] ? "disabled" : ""} title="${IS_MAC ? "\u2318" : "Ctrl"} minus">Smaller</button>
             <button data-act="zoom" data-to="fit" aria-label="Fit to width" title="${IS_MAC ? "\u2318" : "Ctrl"} 0"><span class="tnum">${Math.round(z * 100)}%</span></button>
-            <button data-act="zoom" data-to="in" ${z >= ZOOMS[ZOOMS.length - 1] ? "disabled" : ""} title="${IS_MAC ? "\u2318" : "Ctrl"} plus">Larger</button></div></header>
+            <button data-act="zoom" data-to="in" ${z >= ZOOMS[ZOOMS.length - 1] ? "disabled" : ""} title="${IS_MAC ? "\u2318" : "Ctrl"} plus">Larger</button></div>` : ""}</header>
         <div class="pages${z === 1 ? " fit" : ""}" style="--zoom:${z}">${pages.map((p, i) => `<img alt="Page ${i + 1}" src="data:image/png;base64,${p}">`).join("") || (S.busy ? "" : `<div class="no-page">${none}</div>`)}</div>
       </section>
       <aside class="aside">
@@ -806,7 +813,7 @@ const APP = {
           <ul class="files">
             ${file("cv", "CV")}${file("letter", "Cover letter")}
           </ul>
-          ${A.t && !gone && !changed ? `<p class="hint">Lost or changed a PDF? ${again}</p>` : ""}
+          ${A.t && !gone && !changed ? `<p class="hint">Lost or changed a PDF? This makes a new CV and cover letter from your picks. ${again}</p>` : ""}
         </section>
         ${A.t ? `<section class="card">
           <header><h2>Can employers’ systems read it?</h2></header>
@@ -828,10 +835,10 @@ const APP = {
 function oldNote() {
   const A = S.A;
   if (!A.old || A.t) return "";
-  const why = A.old === "damaged" ? "The record of this application cannot be read." : "This application was made with an older version of CV Builder.";
+  const why = A.old === "damaged" ? "Some of this application\u2019s details could not be read." : "This application was made with an older version of CV Builder.";
   const left = [["cv", "CV"], ["letter", "cover letter"]].filter(([k]) => A.files?.[k]).map(([, w]) => w);
-  const has = left.length ? `Its ${left.join(" and ")} still open${left.length > 1 ? "" : "s"} here.` : "Its CV and cover letter are not in its folder any more.";
-  return `<div class="note info"><div><b>${why}</b> ${has} To make new ones, ${A.step === "docs" ? `match the job again. <button class="btn quiet sm" data-act="app-step" data-to="job">Go to the job</button>` : A.job ? "match it again here." : "paste the job ad and match it here."}</div></div>`;
+  const has = left.length ? `You can still open its ${left.join(" and ")}.` : "Its CV and cover letter are not in its folder any more.";
+  return `<div class="note info"><div><b>${why}</b> ${has} To make new ones, ${A.step === "docs" ? `match the job again.${A.missing.includes(A.tab) ? "" : ` <button class="btn quiet sm" data-act="app-step" data-to="job">Go to the job</button>`}` : A.job ? "match it again here." : "paste the job ad and match it here."}</div></div>`;
 }
 
 // "Fit on one page": one setting per application, the last choice remembered for the next.
@@ -1013,12 +1020,12 @@ function focusedSelector(el = document.activeElement) {
 // One job at a time: a double click must not ask Claude twice. `fn` gets `alive()`, false once
 // the user has pressed Cancel, so a late answer is dropped instead of changing the screen.
 let runSeq = 0;
-async function run(label, fn, { cancel = false, field = null } = {}) {
+async function run(label, fn, { cancel = false, field = null, retry = null } = {}) {
   if (S.busy) return;
   const focus = focusedSelector();
   const tok = ++runSeq; const alive = () => tok === runSeq;
   S.busy = label; S.canCancel = cancel; S.busyStart = Date.now(); S.error = null; S.fieldError = null; render(); say(label);
-  try { await fn(alive); } catch (e) { if (alive()) { if (field) S.fieldError = { k: field, msg: e.message }; else S.error = e.message; say(e.message); } }
+  try { await fn(alive); } catch (e) { if (alive()) { if (field) S.fieldError = { k: field, msg: e.message }; else { S.error = e.message; if (retry) S.errorAct = { msg: e.message, ...retry }; } say(e.message); } }
   if (!alive()) return;
   S.busy = null; S.canCancel = false; render(S.fieldError ? FIELD_OF[S.fieldError.k] : null, focusedSelector() || focus); // where the user is now, if they moved on
   if (S.error) document.querySelector(".note.bad")?.scrollIntoView({ block: "nearest" }); // it may be above what is on show
@@ -1218,6 +1225,7 @@ const ACTIONS = {
   }),
   // app
   screen: async (el) => {
+    clearToast();
     // A saved application has its own place in the sidebar, so New application starts another;
     // one not made yet stays as it is.
     if (el.dataset.to === "new" && S.A?.folder) {
@@ -1230,7 +1238,7 @@ const ACTIONS = {
     if (!S.A) S.A = newApp();
     render(); $("#main").scrollTop = 0;
   },
-  "app-step": (el) => appStep(el.dataset.to),
+  "app-step": (el) => { clearToast(); appStep(el.dataset.to); },
   "setup-step": (el) => setupGo(el.dataset.to),
   "skip-setup": async () => {
     // Leave setup without saving: the app opens with whatever was imported, and My material
@@ -1268,6 +1276,7 @@ const ACTIONS = {
   },
   build: () => {
     if (S.busy) { S.pendingBuild = true; return; }
+    if (!S.A.t) return appStep("job"); // from before 2.0: it needs a match first
     if (!S.A.company.trim()) { S.error = "Add the company name on the Job step first."; render(); return; }
     return run(S.A.onePage ? "Making your CV and fitting it on one page" : "Making your CV and cover letter", async () => {
       await savedFirst(); S.A.t.made = markOf(S.material);
@@ -1283,7 +1292,7 @@ const ACTIONS = {
       say(`Done: ${plural(out.pages.cv.length, "page")}`);
       await refreshApps();
       if (S.A.step !== "docs") { S.A.tab = "cv"; appStep("docs"); } // else a layout change: stay where the user is
-    });
+    }, { retry: { act: "build", label: S.A.files ? "Make it again" : "Try again" } });
   },
   "put-back": (el) => {
     S.A.hide = S.A.hide.filter((k) => k !== el.dataset.key); remember("cvb.hide", JSON.stringify(S.A.hide));
@@ -1342,8 +1351,8 @@ const ACTIONS = {
     }
   },
   "open-file": (el) => { if (el.dataset.path) api("open_path", { path: el.dataset.path }).catch(async (e) => {
-    toast(e.message);
     const A = S.A, key = ["cv", "letter"].find((k) => A?.files?.[k] === el.dataset.path);
+    toast(key ? `The ${key === "cv" ? "CV" : "cover letter"} is no longer in its folder.` : e.message);
     if (key) { A.files[key] = null; A.pages = { ...A.pages, [key]: [] }; A.missing = [...A.missing, key]; } // deleted while it was on show
     else await refreshApps();
     render(); // the list, or the screen, says what is there now
@@ -1370,6 +1379,7 @@ const ACTIONS = {
     });
   },
   "open-app": async (el) => {
+    clearToast();
     if (S.A?.folder === el.dataset.folder && (S.screen === "new" || matchUnsaved())) { S.screen = "new"; render(); return; } // back to it, edits and all
     if (!(await leaveMatch())) return;
     return openApp(el.dataset.folder);
@@ -1377,7 +1387,13 @@ const ACTIONS = {
 };
 
 const openApp = (folder) => run("Opening the application", async () => {
-    const rec = await api("load_application", { folder }).catch(async (e) => { await refreshApps(); S.screen = "history"; throw e; }); // the list shows what is there
+    const was = appFor(folder), name = was && [was.company, was.role].filter(Boolean).join(", ");
+    const rec = await api("load_application", { folder }).catch(async (e) => {
+      await refreshApps(); S.screen = "history"; // the list shows what is there
+      const msg = name ? e.message.replace("This application", name) : e.message;
+      S.errorAct = { msg, act: "open-file", label: "Show folder", path: S.status?.data_folder };
+      throw new Error(msg);
+    });
     S.screen = "new";
     if (rec.version === 2 && rec.tailored) {
       S.A = { ...newApp(), company: rec.company, role: rec.role, link: rec.job_link || "", job: rec.job_description || "", t: keepEvidence(rec.tailored),
@@ -1388,6 +1404,8 @@ const openApp = (folder) => run("Opening the application", async () => {
     } else {
       S.A = { ...newApp(), company: rec.company || "", role: rec.role || "", link: rec.job_link || "", job: rec.job_description || "",
               folder: rec.folder, files: rec.files, pages: rec.pages, created: rec.created, old: rec.damaged ? "damaged" : "old" };
+      // Its record does not list its files: a CV was always made unless it says not, a letter only if it says so.
+      if (hasDocs(S.A)) S.A.missing = [!rec.files.cv && rec.make_cv !== false && "cv", !rec.files.letter && rec.make_cover && "letter"].filter(Boolean);
       if (hasDocs(S.A)) { S.A.step = "docs"; S.A.tab = rec.files.cv ? "cv" : "letter"; }
     }
   });
