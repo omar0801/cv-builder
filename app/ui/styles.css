@@ -277,9 +277,10 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .chip { padding-right: 10px; }
 .chip:has(button) { transition: padding .15s; }
 .chip button { height: 24px; margin: -2px 0; border: 0; border-radius: 999px; background: transparent; color: var(--ink-3); padding: 0; font-size: 12px; font-weight: 500; max-width: 0; overflow: hidden; transition: max-width .15s, padding .15s; }
-.chip:hover, .chip:focus-within { padding-right: 3px; }
+.chip:hover, .chip:focus-within { padding-right: 1px; } /* Remove, 1px in all round, shares its centre */
 .chip:hover button, .chip:focus-within button { max-width: 80px; padding: 0 8px; }
 .chip button:hover { background: var(--bad-tint); color: var(--bad-ink); }
+.chip button:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); } /* inside, clear of the skill's last letter */
 .chip-add { width: 220px; height: 28px; border-radius: 999px; }
 .empty { color: var(--ink-4); font-size: 13px; padding: 4px 0; }
 
