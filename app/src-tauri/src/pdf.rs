@@ -36,6 +36,13 @@ fn open<'a>(p: &'a Pdfium, path: &Path) -> Result<PdfDocument<'a>> {
 
 /// All the text a machine reads from a PDF, page after page, and the number of pages.
 pub fn text(path: &Path) -> Result<(String, usize)> {
+    let pages = pages_text(path)?;
+    let n = pages.len();
+    Ok((pages.join("\n"), n))
+}
+
+/// The text of each page.
+pub fn pages_text(path: &Path) -> Result<Vec<String>> {
     let p = pdfium()?;
     let doc = open(p, path)?;
     let mut pages = Vec::new();
@@ -43,8 +50,26 @@ pub fn text(path: &Path) -> Result<(String, usize)> {
         let t = page.text().map(|t| t.all()).unwrap_or_default();
         pages.push(t.replace("\r\n", "\n").replace('\r', "\n"));
     }
-    let n = pages.len();
-    Ok((pages.join("\n"), n))
+    Ok(pages)
+}
+
+/// The clickable links of a PDF: the words each one sits on, and its address.
+pub fn links(path: &Path) -> Result<Vec<(String, String)>> {
+    let p = pdfium()?;
+    let doc = open(p, path)?;
+    let mut out = Vec::new();
+    for page in doc.pages().iter() {
+        let words = page.text().ok();
+        for link in page.links().iter() {
+            let Some(uri) = link.action().and_then(|a| a.as_uri_action().and_then(|u| u.uri().ok())) else { continue };
+            let label = match (&words, link.rect()) {
+                (Some(w), Ok(r)) => w.inside_rect(r),
+                _ => String::new(),
+            };
+            out.push((label, uri));
+        }
+    }
+    Ok(out)
 }
 
 /// PNG images of the first pages, `width` pixels wide.

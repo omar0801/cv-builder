@@ -29,23 +29,32 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(300); // thinking on a lon
 // target names a keychain (User, System and so on), so the entry is made without one. Other
 // systems have no keychain backend built in: there the key comes from ANTHROPIC_API_KEY.
 #[cfg(windows)]
-fn key_entry() -> Option<keyring::Entry> {
+fn system_entry() -> Option<keyring::Entry> {
     keyring::Entry::new_with_target("CVBuilder", "CVBuilder", "anthropic_api_key").ok()
 }
 
 #[cfg(target_os = "macos")]
-fn key_entry() -> Option<keyring::Entry> {
+fn system_entry() -> Option<keyring::Entry> {
     keyring::Entry::new("CVBuilder", "anthropic_api_key").ok()
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn key_entry() -> Option<keyring::Entry> {
+fn system_entry() -> Option<keyring::Entry> {
     None
 }
 
 /// Whether this system has a keychain the key can be saved in.
 pub fn keychain_available() -> bool {
     key_entry().is_some()
+}
+
+/// With CVB_NO_KEY set the keychain is never touched, so a test copy cannot spend, replace or
+/// remove the key of the person whose computer it runs on.
+fn key_entry() -> Option<keyring::Entry> {
+    if std::env::var_os("CVB_NO_KEY").is_some() {
+        return None;
+    }
+    system_entry()
 }
 
 /// The saved key, else the ANTHROPIC_API_KEY environment variable, else "".
@@ -59,7 +68,7 @@ pub fn get_api_key() -> String {
 /// Store the key ("" removes it).
 pub fn save_api_key(key: &str) -> Result<()> {
     let Some(entry) = key_entry() else {
-        return user("This computer has no system keychain to store the key in. Set the ANTHROPIC_API_KEY environment variable instead.");
+        return user("Your key could not be stored on this computer. Use the free route instead.");
     };
     if key.is_empty() {
         let _ = entry.delete_credential(); // nothing stored is fine
@@ -176,7 +185,7 @@ pub async fn fetch_job_text(url: &str) -> Result<String> {
     let text = html_to_text(&html);
     if char_len(&text) < MIN_JOB_CHARS {
         return user(format!(
-            "This job site loads its ads with JavaScript after the page opens, so the app only sees an empty page. {PASTE_HINT}"
+            "This site does not let the app read its ads. {PASTE_HINT}"
         ));
     }
     Ok(text)
@@ -235,7 +244,7 @@ fn call_error(e: CallError) -> UserError {
             match api.kind() {
                 ApiErrorKind::Authentication => "Claude rejected the API key. Check it and save it again.".into(),
                 ApiErrorKind::PermissionDenied => "This API key is not allowed to use the model. Check your Claude Console account.".into(),
-                ApiErrorKind::RateLimit => "Claude is rate limiting this key. Wait a minute and try again.".into(),
+                ApiErrorKind::RateLimit => "Claude is busy with this key. Wait a minute and try again.".into(),
                 _ if detail.to_lowercase().contains("credit balance") => {
                     "Your Claude account has no credits left. Add some under Billing in the Claude Console.".into()
                 }
@@ -276,13 +285,15 @@ Rules:
 - Any role or industry: nurse, teacher, engineer, retail and so on.
 - Dates as written, shortened to \"Mon YYYY\" or \"YYYY\" when clear; use \"now\" for current roles.
 - When something is unreadable, cut off or ambiguous (a missing end date, garbled text, two possible employers), leave that field empty and add a flag saying what to check, in plain British English, under 15 words.
-- Put anything that is not work, education, projects or volunteering into skills, certifications or languages, or leave it out.";
+- The person's own profiles, website and portfolio go into details.links, without https:// or www. Look for them in the CV and in the \"Clickable links in this file\" list at its end, which gives the address behind words like \"LinkedIn\". Leave out links to employers, schools, certificates and single projects. An email address or phone number found only in that list goes into its own field.
+- Set details.relocate to true only when the CV says the person is willing to relocate, and leave those words out of the location.
+- Licences, registrations and professional memberships go into certifications; prizes and honours into awards; papers, books, articles and talks into publications; hobbies into interests. Exhibitions, performances and productions the person made are projects. Leave out references.";
 
 pub const IMPORT_CHAT_FORMAT: &str = r#"Reply with only a JSON object in a ```json code block, with exactly these keys:
-{"details": {"name": "", "email": "", "phone": "", "location": "", "links": []},
+{"details": {"name": "", "email": "", "phone": "", "location": "", "links": [], "relocate": false},
  "experience": [{"title": "", "organisation": "", "location": "", "start": "", "end": "", "achievements": []}],
  "education": [], "projects": [], "volunteering": [],
- "skills": [], "certifications": [], "languages": [],
+ "skills": [], "certifications": [], "languages": [], "awards": [], "publications": [], "interests": [],
  "flags": [{"where": "", "message": ""}]}
 education, projects and volunteering use the same item shape as experience."#;
 
@@ -298,6 +309,9 @@ pub struct Details {
     pub location: String,
     #[serde(default)]
     pub links: Vec<String>,
+    /// True only when the CV says the person is open to relocation
+    #[serde(default)]
+    pub relocate: bool,
 }
 
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
@@ -343,6 +357,12 @@ pub struct ImportedCV {
     pub certifications: Vec<String>,
     #[serde(default)]
     pub languages: Vec<String>,
+    #[serde(default)]
+    pub awards: Vec<String>,
+    #[serde(default)]
+    pub publications: Vec<String>,
+    #[serde(default)]
+    pub interests: Vec<String>,
     #[serde(default)]
     pub flags: Vec<Flag>,
 }
@@ -424,6 +444,7 @@ mod tests {
     fn import_prompt_holds_rules_and_cv() {
         let p = import_chat_prompt("MY CV TEXT");
         assert!(p.contains("Never invent"));
+        assert!(p.contains("Clickable links in this file"));
         assert!(p.contains("<cv>\nMY CV TEXT\n</cv>"));
     }
 }

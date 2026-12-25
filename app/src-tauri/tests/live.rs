@@ -97,7 +97,7 @@ async fn job_links() {
     let text = ok["text"].as_str().unwrap();
     println!("readable page: {} characters, starts {:?}", text.chars().count(), text.chars().take(60).collect::<String>());
     assert!(text.contains("nurs"));
-    for (url, expect) in [("https://example.com/", "JavaScript"), ("https://httpbin.org/status/403", "refused"),
+    for (url, expect) in [("https://example.com/", "does not let"), ("https://httpbin.org/status/403", "refused"),
                           ("https://httpbin.org/status/404", "(404)"), ("ftp://example.com/", "must start with"),
                           ("https://no-such-host.invalid/", "no internet")] {
         let err = handle("fetch_job", json!({"url": url})).await.unwrap_err().0;

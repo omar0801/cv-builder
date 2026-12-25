@@ -25,6 +25,14 @@ async fn whole_application() {
     let read = handle("read_cv", json!({"path": sample.to_string_lossy()})).await.unwrap();
     assert_eq!(read["pages"].as_array().unwrap().len(), 1);
 
+    // A link hidden behind a word is read too.
+    let tex = data.path().join("linked.tex");
+    let lines = "Staff Nurse at Northgate Hospital, Leeds.\\par ".repeat(10);
+    std::fs::write(&tex, format!(r"\documentclass{{article}}\usepackage[hidelinks]{{hyperref}}\begin{{document}}Priya Shah, \href{{https://www.linkedin.com/in/priya-shah}}{{LinkedIn}}\par {lines}\end{{document}}")).unwrap();
+    let linked = cv_builder::latex::compile(&tex).unwrap();
+    let read = handle("read_cv", json!({"path": linked.to_string_lossy()})).await.unwrap();
+    assert!(read["text"].as_str().unwrap().ends_with("Clickable links in this file:\nLinkedIn: linkedin.com/in/priya-shah"), "{read}");
+
     // Material, then a match from a chat reply, then the documents.
     let m = json!({"details": {"name": "Priya Shah", "email": "priya@example.com", "location": "Leeds"},
         "experience": [{"title": "Staff Nurse", "organisation": "Northgate Hospital", "start": "2021", "end": "now",
@@ -73,9 +81,29 @@ async fn whole_application() {
     assert_eq!(again_rec["template"], "formal");
     assert!(again["folder"].as_str().unwrap().ends_with("staff_nurse_1"));
 
+    // A deleted PDF is named as missing, and making it again puts it back in the same folder.
+    std::fs::remove_file(folder.join("Shah_Priya_CV.pdf")).unwrap();
+    let rec = handle("load_application", json!({"folder": folder.to_string_lossy()})).await.unwrap();
+    assert_eq!((&rec["missing"], &rec["files"]["cv"]), (&json!(["cv"]), &Value::Null));
+    assert_eq!(rec["pages"]["letter"].as_array().unwrap().len(), 1);
+    let remade = handle("build_documents", json!({"company": rec["company"], "role": rec["role"], "tailored": rec["tailored"], "folder": rec["folder"]})).await.unwrap();
+    assert_eq!(remade["folder"], built["folder"]);
+    assert!(folder.join("Shah_Priya_CV.pdf").exists());
+
+    // The whole data folder moved: its applications open with the PDFs that moved with them.
+    let elsewhere = tempfile::tempdir().unwrap();
+    let moved = elsewhere.path().join("CVBuilder");
+    std::fs::rename(data.path().join("jobs"), &moved).unwrap();
+    let there = moved.join(folder.strip_prefix(data.path().join("jobs")).unwrap());
+    let rec = handle("load_application", json!({"folder": there.to_string_lossy()})).await.unwrap();
+    assert_eq!((rec["missing"].clone(), rec["pages"]["cv"].as_array().unwrap().len()), (json!([]), 1));
+    assert!(rec["files"]["cv"].as_str().unwrap().starts_with(&*there.to_string_lossy()));
+    std::fs::rename(&moved, data.path().join("jobs")).unwrap();
+
     // Files outside the data folder cannot be opened through the app.
     let outside = handle("open_path", json!({"path": sample.to_string_lossy()})).await.unwrap_err();
     assert!(outside.0.contains("Only files in your CV Builder folder"));
+    assert!(handle("open_site", json!({"site": "https://example.com"})).await.is_err(), "only the named sites open");
 
     // The import path: an uploaded file keeps only its own name.
     let up = handle("read_cv", json!({"name": "../../evil/cv.pdf", "data": base64_of(&sample)})).await.unwrap();

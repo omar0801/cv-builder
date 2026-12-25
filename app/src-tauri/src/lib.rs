@@ -16,6 +16,7 @@ pub mod pdf;
 pub mod selftest;
 pub mod settings;
 pub mod tailor;
+mod technical;
 
 /// A problem the user can fix; the message is shown as it is.
 #[derive(Debug, Clone, PartialEq)]
@@ -40,8 +41,18 @@ pub fn user<T>(message: impl Into<String>) -> Result<T> {
 pub fn io_err(what: &str) -> impl Fn(std::io::Error) -> UserError + '_ {
     move |e| {
         eprintln!("{what}: {e}");
-        UserError(format!("{what}. {e}"))
+        UserError(format!("{what}. Check the disk is not full and that nothing else has the file open, then try again."))
     }
+}
+
+/// Write a file beside its place and swap it in, so a full disk or a crash cannot leave half of it.
+pub(crate) fn write_safely(path: &std::path::Path, body: impl AsRef<[u8]>) -> std::io::Result<()> {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".tmp");
+    let tmp = path.with_file_name(name);
+    std::fs::write(&tmp, body).and_then(|()| std::fs::rename(&tmp, path)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
 
 /// Strings in Python's `len()` sense: characters, not bytes.

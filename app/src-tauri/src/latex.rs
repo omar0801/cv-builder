@@ -33,8 +33,19 @@ pub fn latex_escape(text: &str) -> String {
     out
 }
 
+/// Quotes as TeX writes them. A straight double quote opens at the start of a word, else closes.
 pub fn normalize_quotes(s: &str) -> String {
-    s.replace('\u{201C}', "``").replace('\u{201D}', "''").replace('\u{2018}', "`").replace('\u{2019}', "'")
+    let mut straight = String::with_capacity(s.len());
+    let mut before = ' ';
+    for c in s.chars() {
+        match c {
+            '"' if before.is_whitespace() || "([{/-\u{2013}\u{2014}".contains(before) => straight.push_str("``"),
+            '"' => straight.push_str("''"),
+            _ => straight.push(c),
+        }
+        before = c;
+    }
+    straight.replace('\u{201C}', "``").replace('\u{201D}', "''").replace('\u{2018}', "`").replace('\u{2019}', "'")
 }
 
 enum Engine {
@@ -99,10 +110,30 @@ fn clean_junk(tex: &Path, keep_log: bool) {
     }
 }
 
-const NETWORK_MESSAGE: &str = "Tectonic could not download the LaTeX files it needs. The first PDF build needs an internet connection; later builds work offline.";
+pub const NETWORK_MESSAGE: &str = "Making the first PDF needs the internet, to fetch what it is set with. Connect, then try again. After that it works offline.";
+
+/// Whether the engine failed because it could not fetch something. The templates only use files
+/// Tectonic has, so one that is "not found" is a download that did not arrive.
+fn not_fetched(said: &str) -> bool {
+    let low = said.to_lowercase();
+    ["failed to download", "error sending request", "dns error", "could not resolve", "connection refused", "timed out"].iter().any(|k| low.contains(k))
+        || (low.contains("file `") && low.contains("' not found"))
+}
 
 /// Typeset `tex` into a PDF beside it. Returns the PDF's path, or the first error to show.
+/// A download that fails once is tried again: connections drop for a moment.
 pub fn compile(tex: &Path) -> std::result::Result<PathBuf, String> {
+    let started = std::time::Instant::now();
+    match compile_once(tex) {
+        Err(e) if e == NETWORK_MESSAGE && started.elapsed() < Duration::from_secs(300) => {
+            std::thread::sleep(Duration::from_secs(2));
+            compile_once(tex)
+        }
+        done => done,
+    }
+}
+
+fn compile_once(tex: &Path) -> std::result::Result<PathBuf, String> {
     let dir = tex.parent().unwrap_or(Path::new("."));
     let name = tex.file_name().unwrap_or_default();
     let pdf = tex.with_extension("pdf");
@@ -143,18 +174,18 @@ pub fn compile(tex: &Path) -> std::result::Result<PathBuf, String> {
     clean_junk(tex, true);
     if !in_time {
         return Err(match engine {
-            Engine::Tectonic(_) => "Tectonic timed out. The first build downloads LaTeX files; check your connection.".into(),
+            Engine::Tectonic(_) => NETWORK_MESSAGE.into(),
             Engine::Pdflatex(_) => "pdflatex timed out. If you use MiKTeX, it may be waiting to install a missing package: allow automatic package installation in the MiKTeX Console, then try again.".into(),
         });
     }
     if let Some(line) = std::fs::read_to_string(&log).ok().as_deref().and_then(first_tex_error_line) {
+        if matches!(engine, Engine::Tectonic(_)) && not_fetched(&line) {
+            eprintln!("a file could not be fetched: {line}");
+            return Err(NETWORK_MESSAGE.into());
+        }
         return Err(line);
     }
-    let low = output.to_lowercase();
-    if ["failed to download", "error sending request", "dns error", "could not resolve", "connection refused", "timed out"]
-        .iter()
-        .any(|k| low.contains(k))
-    {
+    if not_fetched(&output) {
         return Err(NETWORK_MESSAGE.into());
     }
     Err(output
@@ -174,6 +205,14 @@ mod tests {
         assert_eq!(latex_escape(r"50% & #1_a {x} ~^\ <|>"),
             r"50\% \& \#1\_a \{x\} \textasciitilde{}\textasciicircum{}\textbackslash{} \textless{}\textbar{}\textgreater{}");
         assert_eq!(normalize_quotes("\u{201C}hi\u{201D} it\u{2019}s"), "``hi'' it's");
+        assert_eq!(normalize_quotes("\"Reading aloud\" (\"a talk\")"), "``Reading aloud'' (``a talk'')");
+    }
+
+    #[test]
+    fn a_missing_file_is_a_failed_download() {
+        assert!(not_fetched("! LaTeX Error: File `size11.clo' not found."));
+        assert!(not_fetched("error: failed to download the bundle"));
+        assert!(!not_fetched("! Undefined control sequence."));
     }
 
     #[test]

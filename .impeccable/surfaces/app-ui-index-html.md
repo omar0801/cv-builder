@@ -17,7 +17,7 @@ OWN-WORLD: Stripe-dashboard precision on a light, cool ground: #F6F8FA page, whi
 
 STORY: A job seeker drops in their old CV, sees Claude read it, checks the parsed details against the original side by side, fixes the one flagged date, adds achievements that never fitted before, picks an ATS-friendly template and lands on their first application.
 
-FIRST VIEWPORT: Header with the CV mark, "Set up CV Builder", a four-step bar (Import, Review, Add more, Template) and Skip for now. Import: a large drop zone card (PDF or Word) with a "Start from scratch" secondary, the AI route choice (your Claude key, or free copy prompt), and a side panel saying what happens to the file. Review: parsed fields in cards at left, the original CV rendered at right, flagged items amber, "Looks right, continue" bottom right.
+FIRST VIEWPORT: Header with the CV mark, "Getting started", a four-step bar (Import, Review, Add more, Template) and Skip for now. Import: a large drop zone card (PDF or Word) with a "Start from scratch" secondary, the AI route choice (your Claude key, or free copy prompt), and a side panel saying what happens to the file. Review: parsed fields in cards at left, the original CV rendered at right, flagged items amber, "Looks right, continue" bottom right.
 
 FORM: canon, the usual CV-builder layout held to the Stripe dashboard's craft (user-chosen from the decision page); seed:36b8eddd4ff82ebc
 

@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value};
 
-use crate::{io_err, paths, Result};
+use crate::{io_err, paths, write_safely, Result};
 
 /// Model choices, best first, with a rough cost per application.
 pub const AI_MODELS: [(&str, &str); 3] = [
@@ -36,15 +36,13 @@ pub fn template() -> String {
     load().get("template").and_then(Value::as_str).unwrap_or("classic").to_string()
 }
 
-/// Store one setting, keeping the others (written to a .tmp file first, then moved into place).
+/// Store one setting, keeping the others.
 pub fn save(key: &str, value: Value) -> Result<()> {
     let mut all = load();
     all.insert(key.to_string(), value);
     let root = paths::data_root();
     std::fs::create_dir_all(&root).map_err(io_err("Could not save your settings"))?;
-    let tmp = root.join("settings.json.tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(&all).unwrap()).map_err(io_err("Could not save your settings"))?;
-    std::fs::rename(&tmp, root.join("settings.json")).map_err(io_err("Could not save your settings"))
+    write_safely(&root.join("settings.json"), serde_json::to_string_pretty(&all).unwrap()).map_err(io_err("Could not save your settings"))
 }
 
 pub fn models_json() -> Value {

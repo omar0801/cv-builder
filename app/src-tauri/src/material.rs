@@ -1,17 +1,17 @@
 //! The user's material: everything they have done, from which each CV is picked.
 //!
 //! One JSON file, material.json, in the data folder: details, work experience with achievements,
-//! education, optional projects and volunteering, and lists of skills, certifications and
-//! languages. Kept as JSON values so the page and this file agree on one shape.
+//! education, optional projects and volunteering, and lists of skills, certifications,
+//! languages, awards, publications and interests. Kept as JSON values so the page and this file agree on one shape.
 
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
-use crate::{io_err, paths, Result};
+use crate::{io_err, paths, write_safely, Result};
 
 pub const SECTIONS: [&str; 4] = ["experience", "education", "projects", "volunteering"];
-pub const LISTS: [&str; 3] = ["skills", "certifications", "languages"];
+pub const LISTS: [&str; 6] = ["skills", "certifications", "languages", "awards", "publications", "interests"];
 pub const DETAIL_KEYS: [&str; 5] = ["name", "email", "phone", "location", "links"];
 
 pub fn empty() -> Value {
@@ -24,6 +24,7 @@ pub fn empty() -> Value {
     for k in SECTIONS.iter().chain(LISTS.iter()) {
         m.insert(k.to_string(), json!([]));
     }
+    m.insert("skill_groups".into(), json!({})); // skill -> the group it is listed under, such as "Languages"
     m.insert("flags".into(), json!([]));
     Value::Object(m)
 }
@@ -64,6 +65,7 @@ pub fn normalise(data: &Value) -> Value {
         let v = det.and_then(|d| d.get(k));
         details[k] = if k == "links" { json!(texts(v)) } else { json!(text(v)) };
     }
+    details.insert("relocate".into(), json!(det.and_then(|d| d.get("relocate")).and_then(Value::as_bool).unwrap_or(false)));
     for sec in SECTIONS {
         let items = data.get(sec).and_then(Value::as_array).cloned().unwrap_or_default();
         let list = o[sec].as_array_mut().unwrap();
@@ -94,6 +96,10 @@ pub fn normalise(data: &Value) -> Value {
             }
         }
     }
+    let groups: Map<String, Value> = data.get("skill_groups").and_then(Value::as_object).into_iter().flatten()
+        .map(|(k, v)| (text(Some(&json!(k))), json!(text(Some(v)))))
+        .filter(|(k, v)| v != "" && o["skills"].as_array().unwrap().iter().any(|x| x == k)).collect();
+    o.insert("skill_groups".into(), Value::Object(groups));
     let flags = o["flags"].as_array_mut().unwrap();
     for f in data.get("flags").and_then(Value::as_array).into_iter().flatten() {
         let message = text(f.get("message"));
@@ -104,25 +110,36 @@ pub fn normalise(data: &Value) -> Value {
     out
 }
 
-/// The saved material in `root`, or None when Setup has not been done (or the file is unreadable).
+/// The saved material in `root`, or None when Setup has not been done or the file cannot be read (see `damaged_in`).
 pub fn load_from(root: &Path) -> Option<Value> {
     let s = std::fs::read_to_string(material_file(root)).ok()?;
-    serde_json::from_str::<Value>(&s).ok().map(|v| normalise(&v))
+    serde_json::from_str::<Value>(&s).ok().filter(Value::is_object).map(|v| normalise(&v))
+}
+
+/// Whether there is a material file that cannot be read: damaged, empty, or held by another program.
+/// It must not pass for a first start, whose Setup would then replace it.
+pub fn damaged_in(root: &Path) -> bool {
+    material_file(root).exists() && load_from(root).is_none()
+}
+
+pub fn damaged() -> bool {
+    damaged_in(&paths::data_root())
 }
 
 pub fn load() -> Option<Value> {
     load_from(&paths::data_root())
 }
 
-/// Save atomically (write a temporary file, then rename it over the old one).
+/// Save the material whole or not at all. A file that could not be read is kept beside it.
 pub fn save_to(root: &Path, data: &Value) -> Result<Value> {
     let data = normalise(data);
     std::fs::create_dir_all(root).map_err(io_err("Could not create your CV Builder folder"))?;
     let file = material_file(root);
-    let tmp = file.with_extension("tmp");
+    if damaged_in(root) {
+        std::fs::rename(&file, paths::free_name(&root.join("material-damaged.json"))).map_err(io_err("Could not keep the file that could not be read"))?;
+    }
     let body = serde_json::to_string_pretty(&data).expect("material is JSON");
-    std::fs::write(&tmp, body).map_err(io_err("Could not save your material"))?;
-    std::fs::rename(&tmp, &file).map_err(io_err("Could not save your material"))?;
+    write_safely(&file, body).map_err(io_err("Could not save your material"))?;
     Ok(data)
 }
 
@@ -155,6 +172,8 @@ mod tests {
         }));
         assert_eq!(m["details"]["name"], "Priya Shah");
         assert_eq!(m["details"]["links"], json!(["linkedin.com/in/x"]));
+        assert_eq!(m["details"]["relocate"], false);
+        assert_eq!(normalise(&json!({"details": {"relocate": true}}))["details"]["relocate"], true);
         assert_eq!(m["experience"].as_array().unwrap().len(), 1); // the empty entry is dropped
         assert_eq!(m["experience"][0]["achievements"], json!(["a", "b"]));
         assert_eq!(m["experience"][0]["id"].as_str().unwrap().len(), 8);
@@ -183,7 +202,22 @@ mod tests {
         assert!(load_from(dir.path()).is_none());
         let saved = save_to(dir.path(), &json!({"details": {"name": "Priya"}, "skills": ["IV"]})).unwrap();
         assert_eq!(load_from(dir.path()).unwrap(), saved);
-        std::fs::write(material_file(dir.path()), "{not json").unwrap();
-        assert!(load_from(dir.path()).is_none());
+        assert!(!damaged_in(dir.path()));
+        // Damaged, or emptied by a sync that went wrong: said, and kept when new material is saved.
+        for (n, bad) in ["{not json", "", "null"].into_iter().enumerate() {
+            std::fs::write(material_file(dir.path()), bad).unwrap();
+            assert!(load_from(dir.path()).is_none() && damaged_in(dir.path()));
+            save_to(dir.path(), &json!({"skills": ["IV"]})).unwrap();
+            assert!(!damaged_in(dir.path()));
+            let kept = if n == 0 { "material-damaged.json".into() } else { format!("material-damaged_{n}.json") };
+            assert_eq!(std::fs::read_to_string(dir.path().join(kept)).unwrap(), bad);
+        }
+    }
+
+    #[test]
+    fn skill_groups_are_kept_only_for_skills_there_are() {
+        let m = normalise(&json!({"skills": ["Python", "Lathe"], "skill_groups": {"Python": " Languages ", "Lathe": "", "SQL": "Languages"}}));
+        assert_eq!(m["skill_groups"], json!({"Python": "Languages"}));
+        assert_eq!(normalise(&json!({}))["skill_groups"], json!({}));
     }
 }

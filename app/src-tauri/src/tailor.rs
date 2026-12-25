@@ -18,19 +18,22 @@ const PREFIX: [(&str, &str, &str); 3] =
 
 pub const SYSTEM_PROMPT: &str = "You help a job seeker tailor their CV and cover letter to one job ad, in any role or industry.
 
-You receive their material as a numbered library: roles (E1, E2 ...), projects (P1 ...) and volunteering (V1 ...), each with numbered achievements (E1.1, E1.2 ...), plus education (D1 ...), skills (K1 ...), certifications (C1 ...) and languages (L1 ...). Return:
+You receive their material as a numbered library: roles (E1, E2 ...), projects (P1 ...) and volunteering (V1 ...), each with numbered achievements (E1.1, E1.2 ...), plus education (D1 ...), skills (K1 ...), certifications (C1 ...), languages (L1 ...), awards (A1 ...), publications (B1 ...) and interests (I1 ...). Any of these may be missing. Return:
 
-1. requirements: the 5 to 10 things the ad asks for most, in the ad's order of importance. For each: text (a short phrase, under 10 words), terms (up to 3 keywords an applicant tracking system would search for: the names of tools, skills, qualifications or job titles, one or two words each, spelled exactly as in the ad, such as \"Verilog\", \"PCIe\" or \"NMC\"; never general words such as communication, timing or teamwork, and empty when the requirement has no such keyword), status (\"met\" when the library clearly shows it, \"partial\" when it shows something close, \"missing\" when nothing does), evidence (ids of achievements, education, skills, certifications or languages that show it, empty when missing).
+1. requirements: the 5 to 10 things the ad asks for most, in the ad's order of importance. For each: text (a short phrase, under 10 words), terms (up to 3 keywords an applicant tracking system would search for: the names of tools, skills, qualifications or job titles, one or two words each, spelled exactly as in the ad, such as \"NMC\", \"Excel\", \"phonics\" or \"forklift licence\"; never general words such as communication or teamwork, and empty when the requirement has no such keyword), status (\"met\" when the library clearly shows it, \"partial\" when it shows something close, \"missing\" when nothing does), evidence (ids of achievements, education, skills, certifications, languages, awards, publications or interests that show it, empty when missing).
 2. experience: one entry per role in the library, in the library's order. For each, id and achievements: the ids of the 2 to 5 achievements that best fit this job, strongest first. Older or less relevant roles get fewer. Every role keeps at least one.
 3. projects and volunteering: only items that help for this job, with their best achievements. Empty lists are fine.
 4. skills: up to 15 skills copied exactly from the library's skills list (the text, not the id), most relevant first.
 5. summary: 2 to 3 sentences, 35 to 70 words, CV style without \"I\" (for example \"Staff nurse with ...\"). It may only state facts in the library.
 6. cover_letter: the body of the letter, 3 or 4 short paragraphs, 180 to 300 words, separated by a blank line. No greeting and no sign-off (the template adds \"Dear Hiring Manager,\" and \"Kind regards\"). Name the company and the role, and connect specific requirements to specific achievements. End with one short closing paragraph.
 7. notes: one or two sentences for the job seeker about the biggest gap, and how to address it honestly. Empty if there is no real gap.
+8. section_order: the CV's sections in the order that serves this person for this job, using these names: summary, experience, education, skills, projects, volunteering, certifications, languages, awards, publications, interests. That is the usual order, and right for most people with some years of work. Put education right after summary for someone with little or no paid work, or newly qualified for this job. Put certifications or skills right after summary when the ad turns on a licence, registration or named skill they have. Put publications higher for academic posts. Keep summary first and interests last.
 
 Rules:
 - Use only facts in the library. Never invent employers, dates, qualifications, skills, numbers or results. Do not claim a missing requirement; the cover letter may say the person is keen to learn it.
 - Use only ids that are in the library.
+- With few or no roles, build the summary and letter on education, volunteering, projects and interests, as seriously as on paid work. Never apologise for missing experience.
+- Use the words of the person's own field, not business or technology jargon.
 - Match the spelling of the ad (British or American English).
 - Write plainly and specifically. Avoid cliches such as \"I am writing to express my interest\", \"passionate\", \"dynamic\", \"leverage\" and \"synergy\".
 - Never use em dashes or en dashes. Use commas, full stops, colons or brackets instead.";
@@ -39,7 +42,7 @@ pub const CHAT_FORMAT: &str = r#"Reply with only a JSON object in a ```json code
 {"requirements": [{"text": "", "terms": [""], "status": "met", "evidence": ["E1.2"]}],
  "experience": [{"id": "E1", "achievements": ["E1.2", "E1.1"]}],
  "projects": [], "volunteering": [], "skills": [""],
- "summary": "", "cover_letter": "", "notes": ""}
+ "summary": "", "cover_letter": "", "notes": "", "section_order": ["summary", "experience"]}
 Use \n\n inside cover_letter to separate paragraphs."#;
 
 #[derive(Serialize, Deserialize, schemars::JsonSchema, Clone, Copy, PartialEq, Debug)]
@@ -83,6 +86,9 @@ pub struct Tailored {
     pub cover_letter: String,
     #[serde(default)]
     pub notes: String,
+    /// Every section name once, first to last
+    #[serde(default)]
+    pub section_order: Vec<String>,
 }
 
 /// Where an id points: section, entry id (None for list items), achievement or list index.
@@ -151,7 +157,8 @@ pub fn library(m: &Value) -> (String, HashMap<String, Ref>) {
         }
         lines.push(String::new());
     }
-    for (key, head, p) in [("skills", "SKILLS", "K"), ("certifications", "CERTIFICATIONS", "C"), ("languages", "LANGUAGES", "L")] {
+    for (key, head, p) in [("skills", "SKILLS", "K"), ("certifications", "CERTIFICATIONS", "C"), ("languages", "LANGUAGES", "L"),
+                           ("awards", "AWARDS", "A"), ("publications", "PUBLICATIONS", "B"), ("interests", "INTERESTS", "I")] {
         if list(m, key).is_empty() {
             continue;
         }
@@ -162,6 +169,7 @@ pub fn library(m: &Value) -> (String, HashMap<String, Ref>) {
         }
         lines.push(String::new());
     }
+    let lines: Vec<String> = lines.iter().map(|l| crate::compose::unmarked(l)).collect();
     (lines.join("\n").trim().to_string(), ids)
 }
 
@@ -233,7 +241,8 @@ pub fn resolve(out: &Tailored, m: &Value) -> Value {
         })
         .collect();
     json!({"requirements": reqs, "selection": sel, "skills": skills,
-           "summary": clean(&out.summary), "cover_letter": clean(&out.cover_letter), "notes": clean(&out.notes)})
+           "summary": clean(&out.summary), "cover_letter": clean(&out.cover_letter), "notes": clean(&out.notes),
+           "section_order": if out.section_order.is_empty() { vec![] } else { crate::compose::section_order(&out.section_order) }})
 }
 
 fn check(job_text: &str, m: &Value) -> Result<String> {
@@ -241,8 +250,8 @@ fn check(job_text: &str, m: &Value) -> Result<String> {
     if char_len(job_text) < 200 {
         return user("Paste the full job ad first: it needs the duties and requirements, not just the title.");
     }
-    if list(m, "experience").is_empty() && list(m, "projects").is_empty() {
-        return user("Your material has no roles or projects yet. Add some in My material first.");
+    if ["experience", "projects", "volunteering", "education"].iter().all(|k| list(m, k).is_empty()) {
+        return user("Your material is empty. Add your work, education, volunteering or projects in My material first.");
     }
     Ok(take_chars(job_text, ai::MAX_JOB_CHARS))
 }
@@ -300,6 +309,19 @@ pub(crate) mod tests {
     }
 
     const JOB: &str = "Staff nurse wanted for an acute ward. ";
+
+    #[test]
+    fn works_without_any_paid_work() {
+        let m = material::normalise(&json!({"details": {"name": "Sam Reed"}, "education": [{"title": "GCSEs"}],
+            "volunteering": [{"title": "Food bank helper", "achievements": ["Packed parcels"]}], "interests": ["Football"], "awards": ["Pupil of the year"]}));
+        assert!(check(&JOB.repeat(10), &m).is_ok());
+        let (text, ids) = library(&m);
+        assert!(text.contains("A1 Pupil of the year") && text.contains("I1 Football") && ids["I1"].section == "interests");
+        let out: Tailored = serde_json::from_value(json!({"requirements": [], "experience": [], "summary": "", "cover_letter": "",
+            "section_order": ["summary", "education"]})).unwrap();
+        assert_eq!(resolve(&out, &m)["section_order"][1], "education");
+        assert!(check(&JOB.repeat(10), &material::empty()).is_err());
+    }
 
     #[test]
     fn library_numbers_everything() {
