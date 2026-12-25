@@ -64,18 +64,18 @@ const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const say = (msg) => { $("#live").textContent = msg; };
 const sayPlace = (name, at, n) => say(`${name}, ${at + 1} of ${n}`); // after a move, for a screen reader
 // A short message at the foot of the window. With `undo`, it carries an Undo button and stays longer.
-const clearToast = () => document.querySelectorAll(".toast").forEach((t) => t.remove()); // also when the user moves on
+const clearToast = () => document.querySelectorAll(".toast").forEach(leave); // also when the user moves on
 function toast(msg, undo) {
-  clearToast();
+  document.querySelectorAll(".toast").forEach((t) => t.remove()); // the new one takes its place
   const t = Object.assign(document.createElement("div"), { className: "toast", role: "status" });
   t.append(Object.assign(document.createElement("span"), { textContent: msg }));
   if (undo) {
     const b = Object.assign(document.createElement("button"), { textContent: "Undo", className: "toast-undo" });
-    b.addEventListener("click", () => { t.remove(); undo(); });
+    b.addEventListener("click", () => { leave(t); undo(); });
     t.append(b);
   }
   document.body.append(t);
-  setTimeout(() => t.remove(), undo ? 8000 : Math.max(3200, msg.length * 75)); // time to read it
+  setTimeout(() => leave(t), undo ? 8000 : Math.max(3200, msg.length * 75)); // time to read it
 }
 function setPath(obj, path, val) { const ks = path.split("."); const last = ks.pop(); ks.reduce((o, k) => o[k], obj)[last] = val; }
 function emptyMaterial() {
@@ -96,12 +96,13 @@ function render(focusSel, stay = focusedSelector()) {
   const scroller = $("#main");
   const keep = scroller ? scroller.scrollTop : 0, keepPages = $(".pages")?.scrollTop || 0;
   const was = document.activeElement, caret = was?.matches?.("textarea, input:not([type]), input[type=search]") ? [was.selectionStart, was.selectionEnd] : null;
+  const slid = switches(root);
   root.innerHTML = S.mode === "setup" ? setupFrame() : appFrame();
   const key = `${S.mode}:${S.screen}:${S.mode === "setup" ? S.step : S.A?.step}`;
   const main = $("#main");
   if (shown !== key) main.firstElementChild?.classList.add("enter"); else { main.scrollTop = keep; const p = $(".pages"); if (p) p.scrollTop = keepPages; }
   shown = key;
-  afterRender();
+  afterRender(); slid();
   const sel = focusSel || stay;
   let el = sel && $(sel);
   if (el?.disabled) el = el.closest(".moves")?.querySelector("button:not([disabled])"); // Up at the top of a list: Down
@@ -955,7 +956,8 @@ document.addEventListener("pointerdown", () => { pressed = true; }, true);
 for (const t of ["pointerup", "pointercancel"]) document.addEventListener(t, () => { pressed = false; }, true);
 
 // ---- dragging rows ----
-// Any [data-sortable] list: the row follows the pointer into place, and letting go keeps the order.
+// Any [data-sortable] list: the row stays under the pointer, the others slide out of its way, and
+// letting go keeps the order.
 let drag = null;
 document.addEventListener("pointerdown", (ev) => {
   // By touch, a swipe scrolls the page as usual, and Up and Down show on every row instead.
@@ -963,30 +965,69 @@ document.addEventListener("pointerdown", (ev) => {
   if (ev.pointerType === "touch") return;
   if (ev.button || ev.target.closest("button, input, a, select, textarea")) return;
   const li = ev.target.closest("[data-sort]");
-  if (li) drag = { li, list: li.parentElement, y: ev.clientY, on: false };
+  if (li) drag = { li, list: li.parentElement, y: ev.clientY, grab: ev.clientY - li.getBoundingClientRect().top, by: 0, on: false };
 });
 document.addEventListener("pointermove", (ev) => {
   if (!drag) return;
-  if (!drag.on) { if (Math.abs(ev.clientY - drag.y) < 5) return; drag.on = true; drag.li.classList.add("dragging"); document.body.classList.add("sorting"); }
-  ev.preventDefault();
-  const others = [...drag.list.querySelectorAll(":scope > [data-sort]")].filter((x) => x !== drag.li);
-  const next = others.find((x) => { const r = x.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2; });
-  if (next ? next.previousElementSibling !== drag.li : others.length && others.at(-1).nextElementSibling !== drag.li) {
-    if (next) next.before(drag.li); else others.at(-1).after(drag.li);
+  if (!drag.on) {
+    if (Math.abs(ev.clientY - drag.y) < 5) return;
+    drag.on = true; drag.li.getAnimations().forEach((a) => a.cancel()); drag.li.classList.remove("moving");
+    drag.li.classList.add("dragging"); document.body.classList.add("sorting"); requestAnimationFrame(edgeScroll);
   }
-  // Near an edge, scroll on, but only the way the row is going: it may have been picked up there.
-  const m = $("#main"), box = m.getBoundingClientRect(), down = ev.clientY > drag.y;
-  if (!down && ev.clientY < box.top + 40) m.scrollTop -= 12; else if (down && ev.clientY > box.bottom - 40) m.scrollTop += 12;
+  ev.preventDefault(); drag.at = ev.clientY; dragTo();
 });
+document.addEventListener("scroll", () => { if (drag?.on) dragTo(); }, true);
+const rowsOf = (list) => [...list?.querySelectorAll(":scope > [data-sort]") || []];
+function dragTo() {
+  const { li, list } = drag, rows = rowsOf(list), others = rows.filter((x) => x !== li), h = li.offsetHeight;
+  let home = li.getBoundingClientRect().top - drag.by; // where the row belongs, without the drag
+  const off = (x) => home + x.offsetTop - li.offsetTop;
+  const first = off(rows[0]), last = off(rows.at(-1)) + rows.at(-1).offsetHeight - h;
+  let to = drag.at - drag.grab;
+  // Past either end it follows less and less: there is nowhere further to go.
+  const soft = (over) => (over * h * .55) / (h + .55 * over);
+  drag.past = to < first ? -1 : to > last ? 1 : 0;
+  if (to < first) to = first - soft(first - to); else if (to > last) to = last + soft(to - last);
+  for (;;) {
+    const near = (x) => (x?.matches("[data-sort]") ? x : null), next = near(li.nextElementSibling), prev = near(li.previousElementSibling);
+    if (next && to + h > off(next) + next.offsetHeight / 2) slide(others, () => { li.before(next); });
+    else if (prev && to < off(prev) + prev.offsetHeight / 2) slide(others, () => { li.after(prev); });
+    else break;
+    home = li.getBoundingClientRect().top - drag.by;
+  }
+  drag.by = to - home; li.style.transform = `translateY(${drag.by}px)`;
+}
+// Held near an edge, the page scrolls on, but only the way the row is going (it may have been
+// picked up there) and only while the list goes on.
+function edgeScroll(now, before = now) {
+  if (!drag?.on) return;
+  const m = $("#main"), box = m.getBoundingClientRect(), down = drag.at > drag.y, was = m.scrollTop, step = Math.min(now - before, 50) * .7;
+  if (!down && drag.past >= 0 && drag.at < box.top + 40) m.scrollTop -= step;
+  else if (down && drag.past <= 0 && drag.at > box.bottom - 40) m.scrollTop += step;
+  if (m.scrollTop !== was) dragTo();
+  requestAnimationFrame((t) => edgeScroll(t, now));
+}
 function endDrag(keep) {
   const d = drag; drag = null; document.body.classList.remove("sorting");
   if (!d?.on) return;
-  d.li.classList.remove("dragging");
   // The same press must not also tick the row it was over.
   const eat = (e) => { e.preventDefault(); e.stopPropagation(); };
   document.addEventListener("click", eat, { capture: true, once: true }); setTimeout(() => document.removeEventListener("click", eat, true));
+  // The row settles into its place, found again by its position; put back, by its name.
+  const { sortable, key, sec, id } = d.list.dataset;
+  const same = [["sortable", sortable], ["key", key], ["sec", sec], ["id", id]].filter(([, v]) => v !== undefined).map(([k, v]) => `[data-${k}="${CSS.escape(v)}"]`).join("");
+  const rows = rowsOf(d.list), lead = rows.indexOf(d.li), names = rows.map((x) => x.dataset.sort);
+  const leadFirst = (l) => [l[lead], ...l.filter((_, i) => i !== lead)];
+  slide(leadFirst(rows), () => {
+    d.li.classList.remove("dragging"); d.li.style.transform = "";
+    drop(d, keep, names);
+    const now = rowsOf(d.list.isConnected ? d.list : $(same));
+    const found = keep ? now.slice(0, rows.length) : names.map((x) => now.find((y) => y.dataset.sort === x));
+    return leadFirst(found);
+  });
+}
+function drop(d, keep, order) {
   if (!keep) return render();
-  const order = [...d.list.querySelectorAll(":scope > [data-sort]")].map((x) => x.dataset.sort);
   const list = d.list.dataset;
   if (list.sortable === "sections") { if (String(order) !== String(sectionOrder().filter(onCv))) setSections(order); }
   // An item typed just before the drag is not among the rows yet: it goes last.
@@ -1511,12 +1552,17 @@ function moveClick(ev, el) {
   const again = ev.detail && lastMove && ev.timeStamp - lastMove.time < 1500 && Math.hypot(ev.clientX - lastMove.x, ev.clientY - lastMove.y) < 4;
   if (again) { lastMove.time = ev.timeStamp; el = lastMove.sel && $(lastMove.sel); }
   if (!el || el.disabled) return;
+  // The two that change places: the row and the one it passes.
+  const row = (b) => b?.closest("[data-sort], .entry"), past = (r, dir) => (dir < 0 ? r?.previousElementSibling : r?.nextElementSibling);
   // Found again by what it moves, not by focus: a click does not focus a button on a Mac.
   const d = el.dataset, y = el.getBoundingClientRect().top;
   const sel = /^move-(item|entry)$/.test(d.act) ? `[data-act="${d.act}"][data-${d.key ? "key" : "sec"}="${d.key || d.sec}"][data-i="${+d.i + +d.dir}"][data-dir="${d.dir}"]` : focusedSelector(el);
-  ACTIONS[el.dataset.act](el);
-  const now = $(sel);
-  if (now && ev.detail) $("#main").scrollTop += now.getBoundingClientRect().top - y;
+  slide([row(el), past(row(el), +d.dir)], () => {
+    ACTIONS[d.act](el);
+    const now = $(sel);
+    if (now && ev.detail) $("#main").scrollTop += now.getBoundingClientRect().top - y;
+    return [row(now), past(row(now), -d.dir)];
+  });
   lastMove = { time: ev.timeStamp, x: ev.clientX, y: ev.clientY, sel };
 }
 function refreshHead() {
@@ -1634,7 +1680,7 @@ document.addEventListener("toggle", (ev) => {
 }, true);
 document.addEventListener("keydown", (ev) => {
   const el = ev.target;
-  if ($(".dialog-back")) return; // a dialog is open: its own keys only
+  if ($(".dialog-back:not(.leaving)")) return; // a dialog is open: its own keys only
   const mod = ev.ctrlKey || ev.metaKey;
   if (mod && ev.key === "," && S.mode === "app") { ev.preventDefault(); openSettings(); return; }
   if (mod && S.mode === "app" && S.screen === "new" && S.A?.step === "docs" && ["=", "+", "-", "0"].includes(ev.key)) {
@@ -1737,9 +1783,9 @@ function modal(inner, { onClose, role = "dialog" } = {}) {
   back.innerHTML = `<div class="dialog" role="${role}" aria-modal="true" aria-labelledby="dlgT">${inner}</div>`;
   const prev = document.activeElement;
   let open = true;
-  const close = () => { if (!open) return; open = false; back.remove(); document.removeEventListener("keydown", key, true); prev?.focus?.(); onClose?.(); };
+  const close = () => { if (!open) return; open = false; leave(back); document.removeEventListener("keydown", key, true); prev?.focus?.(); onClose?.(); };
   const key = (e) => {
-    if ([...document.querySelectorAll(".dialog-back")].at(-1) !== back) return; // a question on top of this one
+    if ([...document.querySelectorAll(".dialog-back:not(.leaving)")].at(-1) !== back) return; // a question on top of this one
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
     if (e.key === "Tab") {
       const f = [...back.querySelectorAll("button:not([disabled]), input, select, textarea, summary")];
@@ -1819,8 +1865,10 @@ function openSettings() {
 function refreshSettings(focusSel) {
   if (!settingsDlg) return;
   const at = settingsDlg.back.querySelector(".dialog-body").scrollTop;
+  const slid = switches(settingsDlg.back);
   settingsDlg.back.querySelector(".dialog").innerHTML = settingsHtml();
   settingsDlg.back.querySelector(".dialog-body").scrollTop = at; // where it was
+  slid();
   if (focusSel) settingsDlg.back.querySelector(focusSel)?.focus();
 }
 
