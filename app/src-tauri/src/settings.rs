@@ -1,14 +1,14 @@
 //! settings.json in the data folder. The API key is never here: it lives in the system keychain.
 
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use crate::{io_err, paths, write_safely, Result};
 
-/// Model choices, best first, with a rough cost per application.
-pub const AI_MODELS: [(&str, &str); 3] = [
-    ("claude-opus-5-5", "Claude Opus 5.5 (best writing, about $0.10 per application)"),
-    ("claude-sonnet-5-5", "Claude Sonnet 5.5 (about $0.05 per application)"),
-    ("claude-haiku-5-5", "Claude Haiku 5.5 (cheapest, under $0.01 per application)"),
+/// Model choices, best first: id, name, and what to say of it, with a rough cost.
+pub const AI_MODELS: [(&str, &str, &str); 3] = [
+    ("claude-opus-5-5", "Opus 5.5", "The best writing. About $0.10 per application."),
+    ("claude-sonnet-5-5", "Sonnet 5.5", "Good writing at half the price. About $0.05 per application."),
+    ("claude-haiku-5-5", "Haiku 5.5", "The cheapest, with simpler writing. Under $0.01 per application."),
 ];
 
 pub const DEFAULT_MODEL: &str = "claude-opus-5-5";
@@ -21,12 +21,16 @@ pub fn load() -> Map<String, Value> {
         .unwrap_or_default()
 }
 
+pub fn offered(model: &str) -> bool {
+    AI_MODELS.iter().any(|(id, ..)| *id == model)
+}
+
 /// The chosen model, or the default when none is saved or it is no longer offered.
 pub fn ai_model() -> String {
     load()
         .get("ai_model")
         .and_then(Value::as_str)
-        .filter(|m| AI_MODELS.iter().any(|(id, _)| id == m))
+        .filter(|m| offered(m))
         .unwrap_or(DEFAULT_MODEL)
         .to_string()
 }
@@ -46,5 +50,5 @@ pub fn save(key: &str, value: Value) -> Result<()> {
 }
 
 pub fn models_json() -> Value {
-    Value::Object(AI_MODELS.iter().map(|(id, label)| (id.to_string(), Value::from(*label))).collect())
+    AI_MODELS.iter().map(|(id, name, about)| json!({"id": id, "name": name, "about": about})).collect()
 }

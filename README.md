@@ -58,7 +58,7 @@ The app is free. Claude does the reading and matching, in one of two ways:
 
 | | Free | With an API key |
 |---|---|---|
-| **How** | Copy the app's prompt into any Claude chat, then paste the reply back | One click in the app |
+| **How** | Copy the app's prompt into any Claude chat, then paste the reply back | One click in the app. Choose the model in **Settings** |
 | **You need** | A Claude account, on any plan | A key from the Claude Console, added in **Settings** |
 | **Rough cost per application** | Nothing extra | Opus 5.5 $0.10, Sonnet 5.5 $0.05, Haiku 5.5 under $0.01 |
 

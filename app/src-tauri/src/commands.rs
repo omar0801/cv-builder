@@ -64,6 +64,14 @@ fn handle_sync(cmd: &str, args: &Value) -> Result<Value> {
             settings::save("template", json!(id))?;
             Ok(json!({"template": id}))
         }
+        "save_model" => {
+            let id = arg(args, "model");
+            if !settings::offered(id) {
+                return user("That model is not available.");
+            }
+            settings::save("ai_model", json!(id))?;
+            Ok(json!({"model": id}))
+        }
         "tailor_prompt" => {
             let m = saved_material()?;
             Ok(json!({"prompt": tailor::chat_prompt(arg(args, "company"), arg(args, "role"), arg(args, "job_text"), &m)?}))
@@ -447,6 +455,7 @@ mod tests {
             "That does not look like a Claude API key. It starts with sk-ant-."
         );
         assert_eq!(handle("save_template", json!({"template": "fancy"})).await.unwrap_err().0, "That template is not available.");
+        assert_eq!(handle("save_model", json!({"model": "claude-other"})).await.unwrap_err().0, "That model is not available.");
         // Deleting or renaming refuses anything outside jobs/<company>/<role>/.
         let outside = std::env::temp_dir().to_string_lossy().into_owned();
         for cmd in ["delete_application", "rename_application"] {
