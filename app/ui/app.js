@@ -654,7 +654,7 @@ function keepEvidence(t, m = S.material) {
 function useMatch(t, m) {
   t.words = wordsOf(t, m);
   Object.assign(S.A, { t: keepEvidence(t, m), stale: markOf(m) !== markOf(S.material), adChanged: false, edited: true, unticked: null, skillOrder: null });
-  syncPicks(S.A, false); appStep("match");
+  syncPicks(S.A, false); fillRows(S.A); appStep("match");
 }
 
 // Picks are places in a role's achievements. When those are edited, moved or removed, each pick
@@ -891,8 +891,17 @@ const CV_SECTIONS = { summary: "Summary", experience: "Experience", education: "
   certifications: "Certifications", languages: "Languages", awards: "Awards", publications: "Publications", interests: "Interests" };
 const USUAL = Object.keys(CV_SECTIONS);
 const fullOrder = (keys) => [...new Set([...(keys || []).filter((k) => CV_SECTIONS[k]), ...USUAL])]; // as section_order in compose.rs
-const suggestedOrder = () => fullOrder(S.A.t?.section_order); // Claude's for this person and job, or the usual
-// The user's own order for this application, else the one they last chose, else Claude's.
+// The template's own order (Technical has one), else Claude's for this person and job, else the usual.
+const suggestedOrder = (A = S.A) => { const own = S.status?.templates?.find((t) => t.id === (A.template || S.status.template))?.order; return fullOrder(own?.length ? own : A.t?.section_order); };
+// Technical prints skills in whole rows, as its original did: once, a group with a skill picked gets the rest of its skills.
+function fillRows(A) {
+  const t = A?.t, of = S.material?.skill_groups || {};
+  if (!t || t.rows || (A.template || S.status?.template) !== "technical" || !Object.keys(of).length) return;
+  const groups = new Set(t.skills.map((s) => of[s]).filter(Boolean));
+  t.skills = [...t.skills, ...S.material.skills.filter((s) => groups.has(of[s]) && !t.skills.includes(s))];
+  t.rows = true; A.skillOrder = null;
+}
+// The user's own order for this application, else the one they last chose, else the suggested one.
 const sectionOrder = () => S.A.order ? fullOrder(S.A.order) : suggestedOrder();
 function onCv(key) { // whether the section has anything in it for this application
   const t = S.A.t;
@@ -1330,6 +1339,7 @@ const ACTIONS = {
     if (S.busy) { S.pendingBuild = true; return; }
     if (!S.A.t) return appStep("job"); // from before 2.0: it needs a match first
     if (!S.A.company.trim()) { S.error = "Add the company name on the Job step first."; render(); return; }
+    fillRows(S.A);
     return run(S.A.onePage ? "Making your CV and fitting it on one page" : "Making your CV and cover letter", async () => {
       await savedFirst(); S.A.t.made = markOf(S.material);
       const was = { edited: S.A.edited, stale: S.A.stale };
@@ -1459,6 +1469,7 @@ const openApp = (folder) => run("Opening the application", async () => {
               folder: rec.folder, files: rec.files, missing: rec.missing || [], ats: rec.ats, pages: rec.pages, created: rec.created, template: rec.template || "classic", step: "docs",
               onePage: !!rec.one_page, leftOut: rec.left_out || [], compact: !!rec.compact, hide: rec.hide || [], order: rec.order || USUAL,
               reopened: true, stale: !!rec.tailored.made && rec.tailored.made !== markOf(S.material) };
+      if (String(fullOrder(S.A.order)) === String(suggestedOrder())) S.A.order = null; // not moved by hand, so another template may bring its own
       syncPicks(S.A, false);
     } else {
       S.A = { ...newApp(), company: rec.company || "", role: rec.role || "", link: rec.job_link || "", job: rec.job_description || "",
@@ -1561,7 +1572,12 @@ document.addEventListener("change", (ev) => {
     if (S.mode === "app") { editedMaterial(); refreshHead(); }
     return syncUnsaved();
   }
-  if (el.dataset.actChange === "doc-tpl") { S.A.template = el.value; S.A.edited = true; return ACTIONS.build(); }
+  if (el.dataset.actChange === "doc-tpl") {
+    S.A.template = el.value; S.A.edited = true;
+    // Kept for the next application, as the other layout choices are (see remember).
+    if (!S.A.reopened) api("save_template", { template: el.value }).then((r) => { S.status.template = r.template; }).catch(() => {});
+    return ACTIONS.build();
+  }
   if (el.dataset.actChange === "section") {
     const hide = new Set(S.A.hide || []); el.checked ? hide.delete(el.value) : hide.add(el.value);
     S.A.hide = [...hide]; remember("cvb.hide", JSON.stringify(S.A.hide)); S.A.tab = "cv"; S.A.edited = true;

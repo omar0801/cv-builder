@@ -174,7 +174,7 @@ pub fn template(id: &str) -> &'static Template {
 }
 
 pub fn templates_json() -> Value {
-    Value::Array(TEMPLATES.iter().map(|t| json!({"id": t.id, "name": t.name, "blurb": t.blurb, "credit": t.credit})).collect())
+    Value::Array(TEMPLATES.iter().map(|t| json!({"id": t.id, "name": t.name, "blurb": t.blurb, "credit": t.credit, "order": if t.own { section_order(&technical::ORDER.map(String::from)) } else { vec![] }})).collect())
 }
 
 fn preamble(t: &Template, letter: bool) -> String {
@@ -517,7 +517,8 @@ pub fn cv_tex(m: &Value, sel: &Value, summary: &str, skills: &[String], t: &Temp
 
 pub fn cv_tex_with(m: &Value, sel: &Value, summary: &str, skills: &[String], t: &Template, o: &CvOptions) -> String {
     if t.own {
-        let shown: Vec<&'static str> = section_order(o.order).into_iter().filter(|k| !(can_hide(k) && o.hide.iter().any(|h| h == k))).collect();
+        let own = technical::ORDER.map(String::from);
+        let shown: Vec<&'static str> = section_order(if o.order.is_empty() { &own } else { o.order }).into_iter().filter(|k| !(can_hide(k) && o.hide.iter().any(|h| h == k))).collect();
         return technical::cv(m, sel, summary, skills, &shown);
     }
     let mut body: Vec<String> = Vec::new();
@@ -732,6 +733,22 @@ mod tests {
     fn a_label_runs_into_the_next_detail() {
         let e = json!([{"title": "BSc", "achievements": ["2:1", "**Modules:**", "Maths, Physics", "Prize"]}]);
         assert_eq!(entries(Some(&e), None, true, false)[1], r"\cvdetail{2:1; \textbf{Modules:} Maths, Physics; Prize}");
+    }
+
+    #[test]
+    fn technical_starts_in_its_own_order() {
+        let t = template("technical");
+        let at = |tex: &str, h: &str| tex.find(&format!(r"\begin{{rSection}}{{{h}}}")).unwrap();
+        let sel = json!({"experience": {"r1": [0]}, "projects": {"p1": [0]}});
+        let tex = cv_tex(&sample(), &sel, "Nurse.", &["SystmOne".to_string()], t);
+        let places = ["Summary", "Education", "Skills", "Professional Experience", "Projects"].map(|h| at(&tex, h));
+        assert!(places.is_sorted(), "{places:?}");
+        // An order that was chosen still wins.
+        let order = ["summary", "projects"].map(String::from);
+        let tex = cv_tex_with(&sample(), &sel, "Nurse.", &[], t, &CvOptions { order: &order, ..Default::default() });
+        assert!(at(&tex, "Projects") < at(&tex, "Professional Experience"));
+        assert_eq!(templates_json()[5]["order"][1], "education");
+        assert_eq!(templates_json()[0]["order"], json!([]));
     }
 
     #[test]

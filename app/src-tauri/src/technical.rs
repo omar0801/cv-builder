@@ -47,6 +47,9 @@ const CLASS: &str = r"\documentclass[10pt,a4paper]{article}
 \newcommand{\rwidest}[1]{\settowidth{\rone}{\textbf{#1}}\ifdim\rone>\rlabel\setlength{\rlabel}{\rone}\fi}
 ";
 
+/// The original's sections, in its order. It is where a CV starts; the user may move them.
+pub const ORDER: [&str; 5] = ["summary", "education", "skills", "experience", "projects"];
+
 /// "Sep 2021" as the original wrote it: "Sep. 2021", with May, June and July in full.
 fn month(date: &str) -> String {
     let Some((m, year)) = date.trim().split_once(' ') else { return date.trim().into() };
