@@ -22,6 +22,8 @@
   --accent-fill: color-mix(in srgb, var(--accent) 80%, black); /* behind white text: 5:1 and up */
   --accent-tint: color-mix(in srgb, var(--accent) 10%, transparent); --accent-ink: color-mix(in srgb, var(--accent) 78%, black);
   --accent-line: color-mix(in srgb, var(--accent) 35%, transparent); --selection: color-mix(in srgb, var(--accent) 24%, transparent);
+  --accent-press: color-mix(in srgb, var(--accent) 20%, transparent); --accent-fill-press: color-mix(in srgb, var(--accent-fill) 84%, black);
+  --bad-press: color-mix(in srgb, var(--bad-ink) 20%, var(--bad-tint));
   --ring-soft: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); /* round a field, which has its own line */
   --ring: 0 0 0 2px var(--accent), 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent);
   --brand: #635BFF; --brand-hover: #5248F0; --brand-press: #463CDB;
@@ -54,8 +56,7 @@
   --ink: #F5F5F7; --ink-2: #E0E0E5; --ink-3: #B5B5BA; --ink-4: #98989D; --box: rgba(255, 255, 255, .42);
   --sys-accent: #0A84FF;
   --accent-tint: color-mix(in srgb, var(--accent) 24%, transparent); --accent-ink: color-mix(in srgb, var(--accent) 60%, white);
-  --accent-line: color-mix(in srgb, var(--accent) 45%, transparent); --selection: color-mix(in srgb, var(--accent) 40%, transparent);
-
+  --accent-line: color-mix(in srgb, var(--accent) 45%, transparent); --selection: color-mix(in srgb, var(--accent) 40%, transparent); --accent-press: color-mix(in srgb, var(--accent) 36%, transparent);
   --ok: #7BE0A8; --ok-tint: #12392B;
   --warn-ink: #F3C86B; --warn-tint: #2E240E; --warn-line: #5A4718;
   --bad-ink: #FF9AAD; --bad-tint: #36141E;
@@ -64,6 +65,39 @@
   --paper-shadow: 0 0 0 1px rgba(0, 0, 0, .4), 0 4px 14px rgba(0, 0, 0, .45);
   --placeholder: #A8A8AD; --row-hover: rgba(255, 255, 255, .04); --wash: rgba(255, 255, 255, .08); --wash-press: rgba(255, 255, 255, .14); --toast: #3A3A3C;
 }
+/* Changing between light and dark fades these colours; nothing else may lag behind them. */
+@property --page { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --surface { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --sunken { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --side { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --side-edge { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --line { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --line-soft { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --line-strong { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --ink { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --ink-2 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --ink-3 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --ink-4 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --box { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --row-fill { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --field { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --fill { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --fill-hover { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --thumb { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --wash { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --row-hover { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --placeholder { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --toast { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --ok { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --ok-tint { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --warn-ink { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --warn-tint { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --warn-line { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --warn-fill { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --bad-ink { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --bad-tint { syntax: "<color>"; inherits: true; initial-value: transparent; }
+:root.theming { transition: --page .25s, --surface .25s, --sunken .25s, --side .25s, --side-edge .25s, --line .25s, --line-soft .25s, --line-strong .25s, --ink .25s, --ink-2 .25s, --ink-3 .25s, --ink-4 .25s, --box .25s, --row-fill .25s, --field .25s, --fill .25s, --fill-hover .25s, --thumb .25s, --wash .25s, --row-hover .25s, --placeholder .25s, --toast .25s, --ok .25s, --ok-tint .25s, --warn-ink .25s, --warn-tint .25s, --warn-line .25s, --warn-fill .25s, --bad-ink .25s, --bad-tint .25s; }
+.theming *, .theming *::before, .theming *::after { transition: none !important; }
 /* The Mac user's own accent colour, where this WebKit knows it. */
 @supports (color: -apple-system-control-accent) { :root, :root[data-theme="dark"] { --sys-accent: -apple-system-control-accent; } }
 :root.os-mac { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-feature-settings: normal; }
@@ -120,10 +154,10 @@ p.muted { text-wrap: pretty; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 28px; padding: 0 14px; border-radius: var(--radius-sm); border: 0; font-weight: 500; font-size: 13px; white-space: nowrap; transition: background .15s, box-shadow .15s, opacity .15s; }
 .btn.primary { background: var(--brand); color: #fff; }
 .btn.primary:hover { background: var(--brand-hover); }
-.btn.primary:active { background: var(--brand-press); }
+.btn.primary:enabled:active { background: var(--brand-press); }
 .btn.secondary { background: var(--fill); color: var(--ink); }
 .btn.secondary:hover { background: var(--fill-hover); }
-.btn.secondary:active { background: var(--fill-press); }
+.btn.secondary:enabled:active { background: var(--fill-press); }
 .btn.quiet { background: transparent; color: var(--accent-ink); padding: 0 8px; height: 24px; }
 .btn.quiet:hover { background: var(--accent-tint); }
 .btn.lg { height: 32px; padding: 0 16px; }
@@ -209,6 +243,8 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .sections .sort .check { margin: 0; }
 .sort [data-sort]:hover, .sort [data-sort]:has(:focus-visible) { background: var(--row-fill); }
 .sort .dragging { background: var(--surface); box-shadow: 0 0 0 1px var(--accent), 0 6px 16px rgba(0, 0, 0, .22); position: relative; z-index: 1; }
+.sort .moving, .entry.moving { position: relative; z-index: 1; }
+.sort .moving, .entry.moving { background: var(--surface); }
 .sorting, .sorting * { cursor: grabbing !important; }
 .moves { display: flex; flex: none; }
 .sort .moves .btn { border-radius: var(--radius-in); }
@@ -324,7 +360,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 /* ---- motion: one moment, the step content settling in ---- */
 .enter { animation: enter .45s var(--ease) both; }
 @keyframes enter { from { opacity: 0; transform: translateY(6px); filter: blur(2px); } }
-.toast { position: fixed; left: 50%; bottom: calc(var(--foot-h) + 16px); transform: translateX(-50%); display: flex; align-items: center; gap: 14px; background: var(--toast); color: #fff; padding: 10px 16px; border-radius: var(--radius-sm); font-size: 13px; box-shadow: 0 8px 24px rgba(0, 0, 0, .24); animation: enter .3s var(--ease) both; z-index: 35; }
+.toast { position: fixed; left: 0; right: 0; margin: 0 auto; width: max-content; max-width: calc(100vw - 48px); bottom: calc(var(--foot-h) + 16px); display: flex; align-items: center; gap: 14px; background: var(--toast); color: #fff; padding: 10px 16px; border-radius: var(--radius-sm); font-size: 13px; box-shadow: 0 8px 24px rgba(0, 0, 0, .24); animation: enter .3s var(--ease) both; z-index: 35; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 
 @media (max-width: 1080px) {
@@ -352,6 +388,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .wrap.tpl-wrap { grid-template-columns: minmax(0, 400px) minmax(0, 1fr); }
 .tpl-list { display: flex; flex-direction: column; }
 .tpl-prev { max-height: calc(100vh - var(--head-h) - var(--foot-h) - 64px); }
+.leaving { pointer-events: none; }
 .checks { margin-top: 14px; }
 
 /* ---- app shell ---- */
@@ -444,7 +481,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .seg { display: flex; gap: 2px; padding: 2px; background: var(--fill); border-radius: var(--radius-sm); }
 .seg button, .prev > header > .muted { white-space: nowrap; }
 .seg button { border: 0; background: transparent; padding: 3px 12px; font-size: 13px; font-weight: 500; color: var(--ink-3); border-radius: var(--radius-in); }
-.seg button.on { color: var(--ink); background: var(--thumb); box-shadow: var(--thumb-shadow); }
+.seg button.on { color: var(--ink); }
 .seg button.on:focus-visible, .theme button[aria-pressed="true"]:focus-visible { box-shadow: var(--ring); }
 .seg button[disabled] { opacity: .45; cursor: not-allowed; }
 .file-actions { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
@@ -524,7 +561,11 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .theme { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-sm); background: var(--fill); }
 .theme button { border: 0; background: transparent; padding: 3px 9px; font-size: 12.5px; font-weight: 500; color: var(--ink-3); border-radius: var(--radius-in); transition: background .15s, color .15s; }
 .theme button:hover { color: var(--ink); }
-.theme button[aria-pressed="true"] { background: var(--thumb); color: var(--ink); box-shadow: var(--thumb-shadow); }
+.theme button[aria-pressed="true"] { color: var(--ink); }
+/* The raised part, which slides to the new choice (motion.js). */
+.seg, .theme { isolation: isolate; }
+.seg button, .theme button { position: relative; }
+.seg button.on::before, .theme button[aria-pressed="true"]::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--thumb); box-shadow: var(--thumb-shadow); }
 .side .theme { margin: auto 10px 0; align-self: flex-start; }
 .side .side-foot { margin-top: auto; padding: 12px 0 0; }
 .side .side-foot .theme { margin: 0; }
@@ -602,3 +643,40 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .ach .ach-in { flex: 1; min-width: 0; }
 .dialog .set p { margin: 0; }
 .set:first-of-type { padding-top: 12px; }
+
+/* ---- pressed ----
+   Everything that can be clicked answers at once, while the button is still down. */
+:is(button, summary, select, a, .check, .choice, tr):active, :is(.check, .choice):active input { transition-duration: 0s !important; }
+.btn.quiet:enabled:active { background: var(--accent-press); }
+.btn:is(.text-del, .quiet.subtle):enabled:active, .chip button:active { background: var(--bad-press); }
+.btn.danger:enabled:active { background: #8C1D12; }
+.nav:not(.on):active, .steps button.step:active, .index a:active, :is(.seg, .theme) button:enabled:active:not(.on, [aria-pressed="true"]), .zoom button:enabled:active { background: var(--wash-press); }
+.nav.on:active, .chip.toggle.on:active { background: var(--accent-fill-press); }
+.chip.toggle:not(.on):active { background: var(--fill-press); }
+.toast-undo:active { background: rgba(255, 255, 255, .28); }
+select.input:active { background-color: var(--fill-hover); }
+.table tbody tr:active:not(:has(button:active)) td { background: var(--wash); }
+summary:active { opacity: .6; }
+body:not(.sorting) :is(.check, .choice):active input:enabled:not(:checked) { background-color: var(--fill-press); }
+body:not(.sorting) .check:active input:enabled:checked { background-color: var(--accent-fill-press); }
+
+/* ---- more contrast ----
+   The Mac's Increase Contrast: stronger lines, text and outlines, in the same design. */
+@media (prefers-contrast: more) {
+  :root { --line: rgba(0, 0, 0, .45); --line-soft: rgba(0, 0, 0, .3); --line-strong: rgba(0, 0, 0, .65); --side-edge: rgba(0, 0, 0, .45); --box: rgba(0, 0, 0, .8);
+    --ink-2: #1D1D1F; --ink-3: #333336; --ink-4: #3F3F44; --placeholder: #48484D; --edge: rgba(0, 0, 0, .55); }
+  :root[data-theme="dark"] { --line: rgba(255, 255, 255, .5); --line-soft: rgba(255, 255, 255, .35); --line-strong: rgba(255, 255, 255, .7); --side-edge: rgba(255, 255, 255, .5); --box: rgba(255, 255, 255, .85);
+    --ink-2: #F5F5F7; --ink-3: #E6E6EA; --ink-4: #D6D6DB; --placeholder: #D0D0D5; --edge: rgba(255, 255, 255, .6); }
+  .card, .prev { box-shadow: 0 0 0 1px var(--line); }
+  .input:not(:focus, .flagged, [aria-invalid="true"]), .textarea:not(:focus, [aria-invalid="true"]), .btn.secondary:not(:focus-visible), .seg, .theme, .chip:not(.on) { box-shadow: inset 0 0 0 1px var(--edge); }
+}
+/* A Windows contrast theme replaces every colour, so what a colour or shadow said is said by a line. */
+@media (forced-colors: active) {
+  .input, .textarea, .btn, .card, .dialog, .seg, .theme, .chip, .side, .note, .toast, .check input, .choice input, .prev { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .btn.quiet, .btn.text-del { outline: 0; }
+  :is(button, input, textarea, select, summary, a, [tabindex]):focus-visible { outline: 3px solid Highlight; outline-offset: 1px; }
+  .nav.on, .chip.toggle.on, .seg button.on, .theme button[aria-pressed="true"], .steps .cur, .check input:checked, .choice input:checked { forced-color-adjust: none; background-color: Highlight; color: HighlightText; }
+  .nav.on *, .chip.toggle.on * { color: inherit !important; background: transparent !important; forced-color-adjust: none; }
+  .seg button.on::before, .theme button[aria-pressed="true"]::before { display: none; }
+  .sort .dragging { outline: 2px solid Highlight; }
+}
