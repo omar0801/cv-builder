@@ -38,11 +38,13 @@ const CLASS: &str = r"\documentclass[10pt,a4paper]{article}
 \newcommand{\printaddress}[1]{\begingroup\centerline{#1}\endgroup\par\vspace{0.1cm}}
 \newcommand{\printname}[1]{\begingroup\hfil{\MakeUppercase{\LARGE\bf #1}}\hfil\vspace{0.08cm}\break\endgroup}
 \newenvironment{rSection}[1]{\medskip\fontsize{10}{11}\selectfont
-  {\footnotesize\MakeUppercase{\bf \normalsize #1}}\smallskip\hrule\vspace{-0.2pt}
+  {\footnotesize\MakeUppercase{\bf \normalsize #1}}\vadjust{\nobreak}\smallskip\hrule\nobreak\vspace{-0.2pt}
   \begin{list}{}{\setlength{\leftmargin}{1em}}\item[]}{\end{list}}
 \newenvironment{rItems}{\begin{list}{\raisebox{0.5ex}{\scalebox{0.5}{$\bullet$}}}{\leftmargin=0em}
   \itemsep -0.5em \vspace{-0.5em}}{\end{list}\vspace{0.15em}}
-\newcommand{\rEntry}[4]{{\bf #1} \hfill {#2}\ifthenelse{\equal{#4}{}}{ }{}\ifthenelse{\equal{#3}{}}{}{ \\{\em #3} \hfill {\em #4}}\smallskip}
+\newcommand{\rEntry}[4]{{\bf #1} \hfill {#2}\ifthenelse{\equal{#4}{}}{ }{}\ifthenelse{\equal{#3}{}}{}{ \\{\em #3} \hfill {\em #4}}\vadjust{\nobreak}\smallskip}
+% A heading, or a role's title, never ends a page without the words below it.
+\makeatletter\@beginparpenalty=10000\makeatother \clubpenalty=10000 \widowpenalty=10000
 \newlength{\rlabel}\newlength{\rone}
 \newcommand{\rwidest}[1]{\settowidth{\rone}{\textbf{#1}}\ifdim\rone>\rlabel\setlength{\rlabel}{\rone}\fi}
 ";
@@ -122,7 +124,7 @@ fn entries(list: &Value, picks: Option<&Value>) -> String {
         }
         out.push_str(&format!("\\rEntry{{{}}}{{{}}}{{{}}}{{{}}}\n{}\n", rich(s(e, "title")), esc(&dates(e)), rich(org), esc(place), items(&points)));
         if points.is_empty() {
-            out.push_str("\\par\\smallskip\n");
+            out.push_str("\\par\\penalty0\\smallskip\n"); // the page may turn here
         }
     }
     out
@@ -187,8 +189,9 @@ pub fn cv(m: &Value, sel: &Value, summary: &str, picked: &[String], order: &[&'s
             "skills" => (skills(m, picked), "", ""),
             "experience" => (entries(&m[*key], Some(sel.get(*key).unwrap_or(&none))), "\\vspace{-0.2cm}\n", ""),
             "projects" | "volunteering" => (entries(&m[*key], Some(sel.get(*key).unwrap_or(&none))), "\\vspace{-0.2cm}\n", ""),
-            "awards" | "publications" => (items(&strs(m, key)), "\\vspace{-0.2cm}\n", ""),
-            _ => (plain(strs(m, key)), "", "\\vspace{-0.2cm}"),
+            // The original had no section that is only a list: it starts clear of the heading's line, as a sentence does.
+            "awards" | "publications" => (items(&strs(m, key)).replacen("\\begin{rItems}", "\\begin{rItems}\\vspace{0.5em}", 1), "\\vspace{-0.2cm}\n", ""),
+            _ => (plain(strs(m, key)), "", ""),
         };
         if body.trim().is_empty() {
             continue;

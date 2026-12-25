@@ -103,3 +103,50 @@ figcaption{{color:#5b6675;font-size:13px;margin-top:6px}}
         println!("previews: {}", out.join("index.html").display());
     }
 }
+
+/// A CV of two pages turns the page between sections or points, never just after a heading. Made at
+/// several lengths, so the turn falls in many places.
+#[test]
+fn no_heading_is_left_at_the_end_of_a_page() {
+    if paths::dev_root().is_none() {
+        eprintln!("CVB_ROOT is not set: skipping");
+        return;
+    }
+    let m = demo::sample();
+    let t = tailor::resolve(&demo::sample_reply(), &m);
+    let skills: Vec<String> = t["skills"].as_array().unwrap().iter().filter_map(Value::as_str).map(String::from).collect();
+    let order = ["summary", "publications", "experience", "education", "skills", "awards", "certifications", "languages", "interests"].map(String::from);
+    let headings = order.each_ref().map(|k| k.to_string());
+    let tmp = tempfile::tempdir().unwrap();
+    let left: Vec<String> = std::thread::scope(|s| {
+        let runs: Vec<_> = compose::TEMPLATES.iter().map(|tpl| {
+            let (m, t, skills, order, headings, tmp) = (&m, &t, &skills, &order, &headings, &tmp);
+            s.spawn(move || {
+                let (mut left, mut turns) = (Vec::new(), 0);
+                for n in [22, 25, 28, 31, 34, 37] {
+                    let mut m = m.clone();
+                    m["publications"] = (0..n).map(|i| format!("Article number {i}, a made-up journal")).collect::<Vec<_>>().into();
+                    m["awards"] = serde_json::json!(["An award, 2020"]);
+                    m["interests"] = serde_json::json!(["Fell walking"]);
+                    let cv = tmp.path().join(format!("{}-{n}.tex", tpl.id));
+                    let o = compose::CvOptions { order, ..Default::default() };
+                    std::fs::write(&cv, compose::cv_tex_with(&m, &t["selection"], t["summary"].as_str().unwrap(), skills, tpl, &o)).unwrap();
+                    let pages = pdf::pages_text(&latex::compile(&cv).unwrap_or_else(|e| panic!("{} with {n}: {e}", tpl.id))).unwrap();
+                    for page in &pages[..pages.len() - 1] {
+                        turns += 1;
+                        let last = page.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("").to_lowercase();
+                        let last: String = last.chars().filter(|c| c.is_alphabetic()).collect();
+                        if headings.contains(&last) || last == "professionalexperience" {
+                            left.push(format!("{} with {n}: {last}", tpl.id));
+                        }
+                    }
+                }
+                println!("{}: ok, {turns} page turns", tpl.id);
+                assert!(turns > 0, "{}: no CV here has a second page", tpl.id);
+                left
+            })
+        }).collect();
+        runs.into_iter().flat_map(|r| r.join().unwrap()).collect()
+    });
+    assert!(left.is_empty(), "headings left at the end of a page: {left:?}");
+}

@@ -72,9 +72,9 @@ pub const TEMPLATES: [Template; 6] = [
 \setlist[itemize]{leftmargin=1.1em, itemsep=1pt, topsep=2pt, parsep=0pt, label={\small\textbullet}}
 \newcommand{\cvheader}[2]{\begin{center}{\LARGE\bfseries\MakeUppercase{#1}}\par\vspace{4pt}#2\end{center}}
 \newcommand{\cvsep}{\nobreak\quad\textbar\quad}
-\newcommand{\cvsection}[1]{\par\vspace{9pt}{\bfseries\MakeUppercase{#1}}\par\vspace{2pt}\hrule height 0.5pt\vspace{5pt}}
+\newcommand{\cvsection}[1]{\par\vspace{9pt}{\bfseries\MakeUppercase{#1}}\par\nobreak\vspace{2pt}\hrule height 0.5pt\nobreak\vspace{5pt}}
 \newcommand{\cventry}[4]{\par\vspace{4pt}\textbf{#1}\cvifempty{#2}{}{, #2}\hfill #3\par}
-\newcommand{\cvdetail}[1]{\par #1}",
+\newcommand{\cvdetail}[1]{\par\nobreak #1}",
     },
     Template {
         id: "clean",
@@ -90,9 +90,9 @@ pub const TEMPLATES: [Template; 6] = [
         style: r"\setlist[itemize]{leftmargin=1.3em, itemsep=0pt, topsep=1pt, parsep=0pt, label={\raisebox{1pt}{\tiny\textbullet}}}
 \newcommand{\cvheader}[2]{\begin{center}{\Huge\scshape #1}\par\vspace{4pt}{\small #2}\end{center}\vspace{-6pt}}
 \newcommand{\cvsep}{\nobreak\space\textbar\space}
-\newcommand{\cvsection}[1]{\par\vspace{7pt}{\large\scshape #1}\par\vspace{1pt}\hrule\vspace{4pt}}
-\newcommand{\cventry}[4]{\par\vspace{3pt}\cvifempty{#2}{\textbf{#1}\hfill #3}{\textbf{#2}\hfill #4\par{\small\itshape #1}\hfill{\small\itshape #3}}\par}
-\newcommand{\cvdetail}[1]{\par{\small #1}}",
+\newcommand{\cvsection}[1]{\par\vspace{7pt}{\large\scshape #1}\par\nobreak\vspace{1pt}\hrule\nobreak\vspace{4pt}}
+\newcommand{\cventry}[4]{\par\vspace{3pt}\cvifempty{#2}{\textbf{#1}\hfill #3}{\textbf{#2}\hfill #4\par\nobreak{\small\itshape #1}\hfill{\small\itshape #3}}\par}
+\newcommand{\cvdetail}[1]{\par\nobreak{\small #1}}",
     },
     Template {
         id: "banking",
@@ -109,9 +109,9 @@ pub const TEMPLATES: [Template; 6] = [
 \setlist[itemize]{leftmargin=1.2em, itemsep=1pt, topsep=2pt, parsep=0pt, label={\color{cvaccent}\small\textbullet}}
 \newcommand{\cvheader}[2]{\begin{center}{\fontsize{26}{30}\selectfont\bfseries #1}\par\vspace{6pt}{\small #2}\end{center}\vspace{2pt}}
 \newcommand{\cvsep}{\nobreak\hspace{0.5em}{\color{cvaccent}\textbullet}\hspace{0.5em}}
-\newcommand{\cvsection}[1]{\par\vspace{10pt}{\color{cvaccent}\large\bfseries #1\enspace\leaders\hbox{\rule[0.3ex]{1pt}{0.8pt}}\hfill\null}\par\vspace{4pt}}
+\newcommand{\cvsection}[1]{\par\vspace{10pt}{\color{cvaccent}\large\bfseries #1\enspace\leaders\hbox{\rule[0.3ex]{1pt}{0.8pt}}\hfill\null}\par\nobreak\vspace{4pt}}
 \newcommand{\cventry}[4]{\par\vspace{4pt}\textbf{#1}\cvifempty{#2}{}{, \textit{#2}}\cvifempty{#4}{}{, #4}\hfill #3\par}
-\newcommand{\cvdetail}[1]{\par #1}",
+\newcommand{\cvdetail}[1]{\par\nobreak #1}",
     },
     Template {
         id: "modern",
@@ -131,9 +131,9 @@ pub const TEMPLATES: [Template; 6] = [
 \setlist[itemize]{leftmargin=1.2em, itemsep=1pt, topsep=2pt, parsep=0pt, label={\color{cvgray}\small\textbullet}}
 \newcommand{\cvheader}[2]{\begin{center}{\fontsize{30}{34}\selectfont\bfseries #1}\par\vspace{7pt}{\small\color{cvgray}#2}\end{center}\vspace{2pt}}
 \newcommand{\cvsep}{\nobreak\hspace{0.5em}{\color{cvlight}\textbar}\hspace{0.5em}}
-\newcommand{\cvsection}[1]{\par\vspace{10pt}{\fontsize{14}{16}\selectfont\bfseries\color{cvaccent}#1\enspace{\color{cvlight}\leaders\hbox{\rule[0.35ex]{1pt}{0.5pt}}\hfill\null}}\par\vspace{4pt}}
-\newcommand{\cventry}[4]{\par\vspace{5pt}\cvifempty{#2}{\textbf{#1}\hfill{\small\itshape\color{cvgray}#3}}{\textbf{#2}\hfill{\small\itshape\color{cvaccent}#4}\par{\small\color{cvgray}#1}\hfill{\small\itshape\color{cvgray}#3}}\par}
-\newcommand{\cvdetail}[1]{\par{\small\color{cvgray}#1}}",
+\newcommand{\cvsection}[1]{\par\vspace{10pt}{\fontsize{14}{16}\selectfont\bfseries\color{cvaccent}#1\enspace{\color{cvlight}\leaders\hbox{\rule[0.35ex]{1pt}{0.5pt}}\hfill\null}}\par\nobreak\vspace{4pt}}
+\newcommand{\cventry}[4]{\par\vspace{5pt}\cvifempty{#2}{\textbf{#1}\hfill{\small\itshape\color{cvgray}#3}}{\textbf{#2}\hfill{\small\itshape\color{cvaccent}#4}\par\nobreak{\small\color{cvgray}#1}\hfill{\small\itshape\color{cvgray}#3}}\par}
+\newcommand{\cvdetail}[1]{\par\nobreak{\small\color{cvgray}#1}}",
     },
     Template {
         id: "formal",
@@ -149,9 +149,9 @@ pub const TEMPLATES: [Template; 6] = [
         style: r"\setlist[itemize]{leftmargin=1.4em, itemsep=1pt, topsep=2pt, parsep=0pt, label={\small\textbullet}}
 \newcommand{\cvheader}[2]{\begin{center}{\fontsize{20}{24}\selectfont\bfseries #1}\par\vspace{4pt}{\small #2}\end{center}}
 \newcommand{\cvsep}{\nobreak\hspace{0.5em}\textbullet\hspace{0.5em}}
-\newcommand{\cvsection}[1]{\par\vspace{9pt}\centerline{\bfseries\MakeUppercase{#1}}\vspace{1pt}\hrule height 0.4pt\vspace{5pt}}
-\newcommand{\cventry}[4]{\par\vspace{4pt}\cvifempty{#2}{\textbf{#1}\hfill #3}{\textbf{#2}\hfill #4\par\textit{#1}\hfill\textit{#3}}\par}
-\newcommand{\cvdetail}[1]{\par #1}",
+\newcommand{\cvsection}[1]{\par\vspace{9pt}\centerline{\bfseries\MakeUppercase{#1}}\nobreak\vspace{1pt}\hrule height 0.4pt\nobreak\vspace{5pt}}
+\newcommand{\cventry}[4]{\par\vspace{4pt}\cvifempty{#2}{\textbf{#1}\hfill #3}{\textbf{#2}\hfill #4\par\nobreak\textit{#1}\hfill\textit{#3}}\par}
+\newcommand{\cvdetail}[1]{\par\nobreak #1}",
     },
     Template {
         id: "technical",
@@ -206,6 +206,8 @@ fn preamble(t: &Template, letter: bool) -> String {
 \setlength{{\parindent}}{{0pt}}
 \frenchspacing
 \hyphenpenalty=10000 % words are never split across lines, nor pushed apart to fill one
+% A heading, or a role's title, never ends a page without the words below it.
+\makeatletter\@beginparpenalty=10000\makeatother \clubpenalty=10000 \widowpenalty=10000
 \AtBeginDocument{{\raggedright\linepenalty=1000}} % fewer lines, where closing the spaces a little saves one
 \newcommand{{\cvifempty}}[3]{{\if\relax\detokenize{{#1}}\relax #2\else #3\fi}}
 {style}
