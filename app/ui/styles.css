@@ -191,8 +191,10 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 /* The preview while the CV is being made again: dimmed, with "Updating" in its header. */
 .prev.updating .pages { opacity: .45; transition: opacity .2s; }
 .prev header .spin { display: inline-block; margin-right: 6px; vertical-align: -2px; }
-.left-out summary { cursor: pointer; font-weight: 600; width: fit-content; }
-.left-out summary:focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--radius-in); }
+.more summary { padding: 3px 0; cursor: pointer; width: fit-content; }
+.more p { margin: 4px 0 0; }
+.more summary:focus-visible, .left-out summary:focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--radius-in); }
+.left-out summary { padding: 3px 0; cursor: pointer; font-weight: 600; width: fit-content; }
 .left-out ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 .sections { border: 0; padding: 0; margin: 14px 0 0; padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 2px; }
 .sections b { font-weight: 600; color: var(--ink); }
@@ -218,7 +220,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .rows .moves .btn { border-radius: var(--radius-sm); }
 .rows .moves, .rows li:hover .moves { position: static; padding: 0; background: none; opacity: 1; pointer-events: auto; }
 .rows.sort [data-sort]:hover { background: none; }
-.touch .sort .moves, .touch .ach .text-del { opacity: 1; pointer-events: auto; }
+.touch .sort .moves { opacity: 1; pointer-events: auto; }
 .touch .sort li:not(:hover) .moves { background: none; }
 .sorting .moves { opacity: 0 !important; }
 .sections .check { margin: 0 -6px; }
@@ -260,13 +262,12 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .ach li::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--line-strong); flex: none; margin: 14px 6px 0 4px; }
 .ach .ach-in { height: auto; min-height: 32px; padding: 6px 10px; line-height: 1.45; resize: none; overflow: hidden; display: block; }
 /* Line items show Remove on hover or keyboard focus, so a long list is not mostly "Remove". */
-.ach .text-del { opacity: 0; margin-top: 2px; }
+.ach .text-del { margin-top: 2px; }
 .rows li { align-items: center; }
 .rows li::before { margin-top: 0; }
 .rows .input { flex: 1; min-width: 0; }
 .row-tools { display: flex; flex: none; align-items: center; }
-.rows .text-del { margin: 0; opacity: 1; }
-.ach li:hover .text-del, .ach li:focus-within .text-del { opacity: 1; }
+.rows .text-del { margin: 0; }
 .entry-foot { display: flex; justify-content: space-between; align-items: center; }
 .entry-foot > .btn.quiet:first-child { margin-left: -8px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -275,7 +276,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .chip { display: inline-flex; align-items: center; gap: 2px; padding: 3px 3px 3px 10px; border-radius: 999px; font-size: 13px; background: var(--fill); }
 .chip { padding-right: 10px; }
 .chip:has(button) { transition: padding .15s; }
-.chip button { height: 20px; border: 0; border-radius: 999px; background: transparent; color: var(--ink-4); padding: 0; font-size: 12px; font-weight: 500; max-width: 0; overflow: hidden; transition: max-width .15s, padding .15s; }
+.chip button { height: 24px; margin: -2px 0; border: 0; border-radius: 999px; background: transparent; color: var(--ink-3); padding: 0; font-size: 12px; font-weight: 500; max-width: 0; overflow: hidden; transition: max-width .15s, padding .15s; }
 .chip:hover, .chip:focus-within { padding-right: 3px; }
 .chip:hover button, .chip:focus-within button { max-width: 80px; padding: 0 8px; }
 .chip button:hover { background: var(--bad-tint); color: var(--bad-ink); }
@@ -361,7 +362,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .nav { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 5px 10px; border: 0; border-radius: var(--radius-nav); background: transparent; color: var(--ink); font-weight: 500; }
 .nav:not(.on):hover { background: var(--wash); }
 .nav.on { background: var(--accent-fill); color: #fff; }
-.nav.on .cnt { background: rgba(255, 255, 255, .25); color: #fff; }
+.nav.on .cnt { background: rgba(0, 0, 0, .2); color: #fff; }
 .side-foot .nav { margin-top: 2px; }
 .nav .cnt { margin-left: auto; font-size: 12px; color: var(--ink-2); background: var(--wash); border-radius: 999px; padding: 0 7px; font-variant-numeric: tabular-nums; }
 .side-h { font-size: 11px; font-weight: 600; color: var(--ink-3); margin: 18px 10px 6px; }
@@ -409,7 +410,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .picks .check:has(input:not(:checked)) span { color: var(--ink-4); }
 .chip.toggle { cursor: pointer; padding: 4px 12px; color: var(--ink-3); border: 0; transition: background .15s, color .15s, box-shadow .15s; }
 .chip.toggle:hover { background: var(--fill-hover); }
-.chip.toggle.on { background: var(--accent-tint); color: var(--accent-ink); }
+.chip.toggle.on { background: var(--accent-fill); color: #fff; }
 .chip.term { padding: 3px 10px; color: var(--ink-3); background: var(--sunken); }
 .chip.term.on { color: var(--ok); background: var(--ok-tint); box-shadow: none; }
 
@@ -461,6 +462,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .row-more { display: flex; gap: 4px; position: absolute; right: 100%; top: 0; padding: 0 4px 0 12px; pointer-events: none; }
 .table tr:hover .row-more, .table tr:focus-within .row-more { background: linear-gradient(var(--row-hover), var(--row-hover)), var(--surface); pointer-events: auto; }
 .table tr:focus-within td { background: var(--row-hover); }
+@media (min-width: 1181px) { .row-more { position: static; } } /* room for them beside the date */
 .touch .row-more { position: static; pointer-events: auto; }
 .row-acts .btn.quiet { opacity: 0; }
 .touch .row-acts .btn.quiet, .table tr:hover .row-acts .btn.quiet, .table tr:focus-within .row-acts .btn.quiet { opacity: 1; }
@@ -471,6 +473,9 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .table .end { text-align: right; }
 
 @media (max-width: 1180px) {
+  .entry-grid { gap: 10px 8px; }
+  .card .row { gap: 8px; }
+  .entry-grid .input, .row .input { padding-inline: 5px; }
   .wrap.docs { grid-template-columns: minmax(0, 1fr) 300px; }
   .shell { grid-template-columns: 200px minmax(0, 1fr); }
 }
@@ -559,7 +564,7 @@ select.input { width: auto; min-width: 140px; appearance: none; -webkit-appearan
 .route-line { margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; color: var(--ink-2); }
 .key-box { display: flex; flex-direction: column; gap: 6px; margin: -4px 0 0 28px; }
 .how { font-size: 13px; color: var(--ink-3); }
-.how summary { cursor: pointer; color: var(--accent-ink); font-weight: 500; width: fit-content; border-radius: var(--radius-in); }
+.how summary { padding: 3px 0; cursor: pointer; color: var(--accent-ink); font-weight: 500; width: fit-content; border-radius: var(--radius-in); }
 .how summary:focus-visible { box-shadow: var(--ring); }
 .how ol { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 4px; }
 /* My material's section index. */

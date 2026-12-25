@@ -18,6 +18,7 @@ pub fn sample() -> Value {
         ],
         "education": [{"title": "BSc Adult Nursing", "organisation": "University of Leeds", "location": "Leeds", "start": "2018", "end": "2021", "achievements": ["2:1"]}],
         "skills": ["Medication administration", "IV therapy", "Patient assessment", "SystmOne", "Mentoring"],
+        "skill_groups": {"Medication administration": "Clinical", "IV therapy": "Clinical", "Patient assessment": "Clinical", "SystmOne": "On the ward", "Mentoring": "On the ward"},
         "certifications": ["NMC registered nurse"], "languages": ["Gujarati (fluent)"],
         "flags": [{"where": "Healthcare Assistant, end date", "message": "The end date was unreadable in your CV."}]
     }))

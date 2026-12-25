@@ -44,7 +44,7 @@ const SECTION = {
 // Layout choices carry over to the next application, except those made on an old one opened again.
 const remember = (k, v) => { if (!S.A.reopened) v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); };
 const LISTS = {
-  skills: { title: "Skills", hint: "Tools, methods and abilities employers search for. For rows in the Technical template, type the group first, such as \u201cLanguages: Python, SQL\u201d.", ph: "Add a skill, or Group: skill, skill" },
+  skills: { title: "Skills", hint: "Tools, methods and abilities employers search for. To group some, type the group first, such as \u201cSoftware: Excel, Sage\u201d.", ph: "Add a skill" },
   certifications: { one: "certification", title: "Certifications", hint: "Licences, registrations and memberships too, such as Qualified Teacher Status, a driving licence or first aid.", ph: "Add a certification" },
   languages: { one: "language", title: "Languages", hint: "Include your level, for example \u201cSpanish (conversational)\u201d.", ph: "Add a language" },
   awards: { one: "award", title: "Awards", hint: "Prizes, honours, scholarships and recognition at work, with the year.", ph: "Add an award" },
@@ -225,7 +225,7 @@ function chatSteps(what, copyAct) {
                        : `<b>Press Copy prompt below.</b> It copies a message for Claude, with ${what} and the instructions.`}</div></li>
     <li><div><b>Paste it into a new chat at claude.ai</b> and send it. Any plan works, including free.<div style="margin-top:8px"><button class="btn secondary" data-act="open-site" data-to="chat">Open claude.ai</button></div></div></li>
     <li><div><b>Copy Claude's whole reply and paste it here,</b> then press Read the reply below.
-      <textarea class="textarea" id="replyInput" style="margin-top:8px;min-height:110px" placeholder="Paste Claude's reply"${errAttr("reply")}>${esc(r.reply)}</textarea>${fieldErr("reply")}</div></li>
+      <textarea class="textarea" id="replyInput" aria-label="Claude’s reply" style="margin-top:8px;min-height:110px" placeholder="Paste Claude's reply"${errAttr("reply")}>${esc(r.reply)}</textarea>${fieldErr("reply")}</div></li>
   </ol>`;
 }
 
@@ -324,10 +324,10 @@ const SETUP = {
   },
 
   done() {
-    const m = S.material, ach = m.experience.reduce((n, e) => n + e.achievements.filter(Boolean).length, 0), flags = S.counts?.flags;
+    const m = S.material, flags = S.counts?.flags;
     const row = (label, value) => `<li><span>${label}</span><span class="val">${value}</span></li>`;
     const rows = ["experience", "education", "skills", "projects", "volunteering", ...Object.keys(LISTS).slice(1)].filter((k) => m[k].length)
-      .map((k) => row((SECTION[k] || LISTS[k]).title, k === "experience" ? `${plural(m[k].length, "role")}${ach ? `, ${plural(ach, "achievement")}` : ""}` : m[k].length));
+      .map((k) => row((SECTION[k] || LISTS[k]).title, k === "experience" ? plural(m[k].length, "role") : m[k].length));
     return `<div class="wrap single done"><div class="col">
       <div class="intro"><h2>Your material is ready</h2><p>Saved on this computer. Next, paste a job ad and get a CV and cover letter made from this material.</p></div>
       <section class="card"><ul class="tally">
@@ -361,7 +361,7 @@ function detailsCard() {
   return `<section class="card" id="sec-details"><header><h2>Your details</h2></header>
     <div class="row wrap-sm">${f("name", "Full name", "name")}${f("email", "Email", "email")}</div>
     <div class="row wrap-sm">${f("phone", "Phone", "tel")}${f("location", "Town or city", "address-level2")}</div>
-    <label class="check relocate"><input type="checkbox" data-act-change="relocate" ${S.material.details.relocate ? "checked" : ""}><span>Show \u201cOpen to relocation\u201d after my town</span></label>
+    <label class="check relocate"><input type="checkbox" data-act-change="relocate" ${S.material.details.relocate ? "checked" : ""}><span>Say after my town that I am open to relocation</span></label>
     <label class="field"><span>Links (optional)</span><input class="input" data-links aria-describedby="links-hint" placeholder="linkedin.com/in/your-name  your-website.com" value="${esc((S.material.details.links || []).join("  "))}"></label>
     <p class="hint" id="links-hint">LinkedIn, your own website or a portfolio, separated by spaces. <span data-links-shown>${linksShown(S.material.details.links)}</span></p></section>`;
 }
@@ -399,7 +399,7 @@ function sectionCard(sec) {
     <header><h2>${cfg.title}</h2>${items.length ? `<span class="muted">${sec === "experience" ? plural(items.length, "role") : `${items.length} added`}${nAch ? `, ${plural(nAch, cfg.ach)}` : ""}</span>` : ""}</header>
     ${items.length ? "" : `<div class="empty-row"><p class="hint">${cfg.hint}</p><button class="btn secondary" data-act="add-entry" data-sec="${sec}">${cfg.add}</button></div>`}
     ${items.length > 1 ? `<p class="hint">The CV lists them in this order${sec === "projects" ? "" : ", so put the newest first"}, with Up and Down.</p>` : ""}
-    ${sec === "experience" && items.length ? `<p class="hint">For bold, put ** on each side of the words, as in **90%**. For a link, type [words](https://address).</p>` : ""}
+    ${sec === "experience" && items.length && S.mode === "app" ? `<details class="more hint"><summary>Bold words and links</summary><p>For bold, put ** on each side, as in **90%**. For a link, type [words](https://address).</p></details>` : ""}
     ${items.map((e, i) => {
       const flags = flagsFor(i);
       const flagged = (k) => flags.some((f) => (f.where || "").toLowerCase().includes(k));
@@ -795,10 +795,10 @@ const APP = {
         ${roleCard("projects", "Projects")}
         ${roleCard("volunteering", "Volunteering")}
         ${off("skills") ? offCard("skills") : !S.material.skills.length ? "" : `<section class="card"><header><h2>Skills</h2><span class="muted">${plural(t.skills.length, "skill")} on the CV</span></header>
-          <p class="hint">Blue skills go on the CV. Press one to add it or leave it off.</p>
+          <p class="hint">Filled skills go on the CV. Press one to add it or leave it off.</p>
           ${skillRows((s) => `<button class="chip toggle${t.skills.includes(s) ? " on" : ""}" data-act="toggle-skill" data-skill="${esc(s)}" aria-pressed="${t.skills.includes(s)}">${esc(s)}</button>`)}</section>`}
         <section class="card"><header><h2>Cover letter</h2><span class="muted">Between \u201cDear Hiring Manager,\u201d and \u201cKind regards\u201d</span></header>
-          <textarea class="textarea letter" data-t="cover_letter">${esc(t.cover_letter)}</textarea></section>
+          <textarea class="textarea letter" data-t="cover_letter" aria-label="Cover letter">${esc(t.cover_letter)}</textarea></section>
       </div>
       <aside class="aside">${coverage()}</aside>
     </div>`;
@@ -828,7 +828,7 @@ const APP = {
             <button data-act="zoom" data-to="out" ${z <= ZOOMS[0] ? "disabled" : ""} title="${IS_MAC ? "\u2318" : "Ctrl"} minus">Smaller</button>
             <button data-act="zoom" data-to="fit" aria-label="${Math.round(z * 100)}%, fit to width" title="${IS_MAC ? "\u2318" : "Ctrl"} 0"><span class="tnum">${Math.round(z * 100)}%</span></button>
             <button data-act="zoom" data-to="in" ${z >= ZOOMS[ZOOMS.length - 1] ? "disabled" : ""} title="${IS_MAC ? "\u2318" : "Ctrl"} plus">Larger</button></div>` : ""}</header>
-        <div class="pages${z === 1 ? " fit" : ""}" style="--zoom:${z}">${pages.map((p, i) => `<img alt="Page ${i + 1}" src="data:image/png;base64,${p}">`).join("") || (S.busy ? "" : `<div class="no-page">${none}</div>`)}</div>
+        <div class="pages${z === 1 ? " fit" : ""}" style="--zoom:${z}" role="region" aria-label="${A.tab === "cv" ? "CV" : "Cover letter"} preview">${pages.map((p, i) => `<img alt="Page ${i + 1}" src="data:image/png;base64,${p}">`).join("") || (S.busy ? "" : `<div class="no-page">${none}</div>`)}</div>
       </section>
       <aside class="aside">
         ${errorNote()}
@@ -843,13 +843,6 @@ const APP = {
           ${leftOutNote()}
           ${sectionList()}
         </section>` : ""}
-        <section class="card">
-          <header><h2>Files</h2><span class="muted">In your CV Builder folder</span></header>
-          <ul class="files">
-            ${file("cv", "CV")}${file("letter", "Cover letter")}
-          </ul>
-          ${A.t && !gone && !changed ? `<p class="hint">Lost or changed a PDF? This makes a new ${both} from your picks. ${again}</p>` : ""}
-        </section>
         ${A.t ? `<section class="card">
           <header><h2>Can employers’ systems read it?</h2></header>
           <p class="hint">How applicant tracking systems (ATS), which many employers use, read your CV.</p>
@@ -860,6 +853,13 @@ const APP = {
           <div class="chips">${ats.terms.map((x) => `<span class="chip term${x.found ? " on" : ""}">${esc(x.term)}</span>`).join("")}</div>
           <p class="muted" style="margin:0">Missing words are not added for you: they only belong on your CV if they are true. Add real experience of them in My material.</p>
         </section>` : ""}
+        <section class="card">
+          <header><h2>Files</h2><span class="muted">In your CV Builder folder</span></header>
+          <ul class="files">
+            ${file("cv", "CV")}${file("letter", "Cover letter")}
+          </ul>
+          ${A.t && !gone && !changed ? `<p class="hint">Lost or changed a PDF? This makes a new ${both} from your picks. ${again}</p>` : ""}
+        </section>
       </aside>
     </div>`;
   },
@@ -881,7 +881,7 @@ function oldNote() {
 function onePageCheck() {
   return `<div class="one-page"><label class="check"><input type="checkbox" data-act-change="one-page" aria-describedby="one-page-hint" ${S.A.onePage ? "checked" : ""}>
     <span><b>Fit the CV on one page</b></span></label>
-    <p class="hint" id="one-page-hint">If it runs over, ${S.A.template === "technical" ? "" : "the margins narrow first, then "}the picks that match this job least are left out.</p></div>`;
+    <p class="hint" id="one-page-hint">If it runs over, ${templateNow() === "technical" ? "" : "the margins narrow first, then "}the picks that match this job least are left out.</p></div>`;
 }
 
 // ---- the CV's sections: their order, and which to leave off ----
@@ -893,13 +893,23 @@ const USUAL = Object.keys(CV_SECTIONS);
 const fullOrder = (keys) => [...new Set([...(keys || []).filter((k) => CV_SECTIONS[k]), ...USUAL])]; // as section_order in compose.rs
 // The template's own order (Technical has one), else Claude's for this person and job, else the usual.
 const suggestedOrder = (A = S.A) => { const own = S.status?.templates?.find((t) => t.id === (A.template || S.status.template))?.order; return fullOrder(own?.length ? own : A.t?.section_order); };
-// Technical prints skills in whole rows, as its original did: once, a group with a skill picked gets the rest of its skills.
+// Technical prints skills in whole rows, as its original did: a group with a skill picked gets the rest of its
+// skills, but never one the user turned off (t.off). Once: after that, each press on Match stands. Another template goes back
+// to the picks. Returns what it added.
+const templateNow = () => S.A?.template || S.status?.template || "classic";
 function fillRows(A) {
   const t = A?.t, of = S.material?.skill_groups || {};
-  if (!t || t.rows || (A.template || S.status?.template) !== "technical" || !Object.keys(of).length) return;
+  if (!t) return [];
+  if (templateNow() !== "technical") {
+    if (t.filled?.length) { t.skills = t.skills.filter((s) => !t.filled.includes(s)); A.skillOrder = null; }
+    t.filled = []; t.rows = false; return [];
+  }
+  if (t.rows || !Object.keys(of).length) return [];
+  t.rows = true;
   const groups = new Set(t.skills.map((s) => of[s]).filter(Boolean));
-  t.skills = [...t.skills, ...S.material.skills.filter((s) => groups.has(of[s]) && !t.skills.includes(s))];
-  t.rows = true; A.skillOrder = null;
+  const added = S.material.skills.filter((s) => groups.has(of[s]) && !t.skills.includes(s) && !t.off?.includes(s));
+  if (added.length) { t.skills = [...t.skills, ...added]; t.filled = [...(t.filled || []), ...added]; A.skillOrder = null; }
+  return added;
 }
 // The user's own order for this application, else the one they last chose, else the suggested one.
 const sectionOrder = () => S.A.order ? fullOrder(S.A.order) : suggestedOrder();
@@ -1008,7 +1018,7 @@ function leftOutNote() {
   if (pages > 1) {
     const hideable = USUAL.slice(4).some((k) => onCv(k) && !(A.hide || []).includes(k));
     const sections = hideable ? ", untick a section below," : "";
-    return `<div class="note warn"><p>Still ${pages} pages${what ? ` after leaving out ${what}` : ""}. Shorten your summary or education in My material${sections} or untick more on Match.</p>${list}</div>`;
+    return `<div class="note warn"><p>Still ${pages} pages${what ? ` after leaving out ${what}` : ""}. Shorten your summary on Match or your education in My material${sections} or untick more on Match.</p>${list}</div>`;
   }
   if (!items.length) return `<p class="note ok">Fits on one page with everything you picked${A.compact ? ", using narrower margins" : ""}.</p>`;
   return `<div class="note neutral"><p>${A.compact ? "Narrowed the margins and left" : "Left"} out ${what} to fit one page. Your picks are unchanged.</p>${list}</div>`;
@@ -1333,14 +1343,17 @@ const ACTIONS = {
       const before = all.slice(0, all.indexOf(s)).reverse().find((x) => list.includes(x));
       list.splice(before === undefined ? 0 : list.indexOf(before) + 1, 0, s);
     }
+    const T = S.A.t; // the user's own choice, which whole rows (fillRows) leave alone
+    T.off = (T.off || []).filter((x) => x !== s); if (i >= 0) T.off.push(s);
+    T.filled = (T.filled || []).filter((x) => x !== s);
     S.A.edited = true; render();
   },
   build: () => {
     if (S.busy) { S.pendingBuild = true; return; }
     if (!S.A.t) return appStep("job"); // from before 2.0: it needs a match first
     if (!S.A.company.trim()) { S.error = "Add the company name on the Job step first."; render(); return; }
-    fillRows(S.A);
-    return run(S.A.onePage ? "Making your CV and fitting it on one page" : "Making your CV and cover letter", async () => {
+    const A = S.A, added = fillRows(A);
+    const made = run(S.A.onePage ? "Making your CV and fitting it on one page" : "Making your CV and cover letter", async () => {
       await savedFirst(); S.A.t.made = markOf(S.material);
       const was = { edited: S.A.edited, stale: S.A.stale };
       S.A.making = was.edited; // not in a saved CV until this is done: closing now must still ask
@@ -1357,6 +1370,12 @@ const ACTIONS = {
       await refreshApps();
       if (S.A.step !== "docs") { S.A.tab = "cv"; appStep("docs"); } // else a layout change: stay where the user is
     }, { retry: { act: "build", label: S.A.files ? "Make it again" : "Try again" } });
+    if (added.length) toast(`Added ${added.length > 3 ? `${added.length} skills` : added.join(", ")} to complete ${added.length > 1 ? "your rows" : "its row"} of skills`, () => {
+      if (S.A !== A) return;
+      A.t.skills = A.t.skills.filter((s) => !added.includes(s)); A.t.filled = []; A.t.off = [...(A.t.off || []), ...added]; A.edited = true;
+      render(); return ACTIONS.build();
+    });
+    return made;
   },
   "put-back": (el) => {
     S.A.hide = S.A.hide.filter((k) => k !== el.dataset.key); remember("cvb.hide", JSON.stringify(S.A.hide));

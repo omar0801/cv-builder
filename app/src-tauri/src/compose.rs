@@ -158,7 +158,7 @@ pub const TEMPLATES: [Template; 6] = [
         own: true,
         org_first: false,
         name: "Technical",
-        blurb: "The classic LaTeX look: bold headings out at the edge, blue links, skills in rows and narrow margins, so a lot fits on one page. For engineering, computing and science.",
+        blurb: "Compact serif type, blue links and skills in rows, so the most fits on one page. For technical and academic work.",
         credit: "Omar Barouni's own CV, made with resume.cls by Trey Hunner (free to copy with its notice).",
         size: "",
         margins: "",
