@@ -199,7 +199,7 @@ function routeCard(r, title, extra = "") {
   if (S.mode === "app" && st.has_key) {
     const key = r.route === "key";
     return `<section class="card"><header><h2>${title}</h2></header>
-      <p class="route-line">${key ? "With your Claude API key. One click, about 30 seconds." : "Free, through a Claude chat."}
+      <p class="route-line">${key ? `With your Claude API key${modelNow() ? ` and Claude ${esc(modelNow().name)}` : ""}. One click, about 30 seconds.` : "Free, through a Claude chat."}
         <button class="btn quiet" data-act="route-switch" data-to="${key ? "chat" : "key"}">${key ? "Use a free Claude chat instead" : "Use my API key instead"}</button></p>
       ${extra}</section>`;
   }
@@ -1591,6 +1591,11 @@ document.addEventListener("change", (ev) => {
     if (S.mode === "app") { editedMaterial(); refreshHead(); }
     return syncUnsaved();
   }
+  if (el.dataset.actChange === "model") {
+    api("save_model", { model: el.value }).then((r) => { S.status.model = r.model; render(); })
+      .catch((e) => toast(e.message)).finally(() => { el.value = S.status.model; $("#modelP").textContent = modelNow()?.about || ""; });
+    return;
+  }
   if (el.dataset.actChange === "doc-tpl") {
     S.A.template = el.value; S.A.edited = true;
     // Kept for the next application, as the other layout choices are (see remember).
@@ -1778,7 +1783,10 @@ function renameApp(folder) {
   m.back.querySelector("#rnC").select();
 }
 
-// Settings: appearance, the Claude key, where the files are, updates, and template credits.
+// The model a saved key uses, from settings.rs.
+const modelNow = () => (S.status?.models || []).find((m) => m.id === S.status.model);
+
+// Settings: appearance, the Claude key and its model, where the files are, updates, and template credits.
 let settingsDlg = null;
 function settingsHtml() {
   const st = S.status || {};
@@ -1792,6 +1800,8 @@ function settingsHtml() {
   return `<h2 id="dlgT">Settings</h2><div class="dialog-body">
     <section class="set side-by"><div><h3>Appearance</h3><p>Auto follows your ${IS_MAC ? "Mac" : "Windows"} setting.</p></div>${themeSwitch()}</section>
     <section class="set"><h3>Claude API key</h3>${key}</section>
+    ${st.has_key && st.models ? `<section class="set side-by"><div><h3 id="modelT">Claude model</h3><p id="modelP" aria-live="polite">${esc(modelNow()?.about)}</p></div>
+      <select class="input" data-act-change="model" aria-labelledby="modelT" aria-describedby="modelP">${st.models.map((m) => `<option value="${m.id}" ${m.id === st.model ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select></section>` : ""}
     <section class="set side-by"><div><h3>Your files</h3><p class="path">${esc(st.data_folder || "")}</p></div>
       <div><button class="btn secondary sm" data-act="open-file" data-path="${esc(st.data_folder || "")}">Show folder</button></div></section>
     <section class="set side-by">${updateLine()}</section>
