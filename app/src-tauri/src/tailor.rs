@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::ai::{self, clean};
-use crate::{char_len, take_chars, user, Result};
+use crate::{char_len, reply, take_chars, user, Result};
 
 const PREFIX: [(&str, &str, &str); 3] =
     [("experience", "E", "ROLES"), ("projects", "P", "PROJECTS"), ("volunteering", "V", "VOLUNTEERING")];
@@ -270,15 +270,67 @@ pub async fn tailor(company: &str, role: &str, job_text: &str, m: &Value, model:
 
 pub fn chat_prompt(company: &str, role: &str, job_text: &str, m: &Value) -> Result<String> {
     let job_text = check(job_text, m)?;
-    Ok(format!("{SYSTEM_PROMPT}\n\n{CHAT_FORMAT}\n\n{}", user_message(company, role, &job_text, m)))
+    Ok(format!("{SYSTEM_PROMPT}\n\n{CHAT_FORMAT}\n\n{}\n\n{}", user_message(company, role, &job_text, m), ai::CHAT_END))
 }
 
 pub fn parse_chat_reply(reply: &str, m: &Value) -> Result<Value> {
-    let json = ai::json_in_reply(reply)?;
-    match serde_json::from_str::<Tailored>(json) {
-        Ok(out) => Ok(resolve(&out, m)),
-        Err(_) => ai::bad_format(),
+    let picks = json!([{"id": "", "achievements": [""]}]);
+    let shape = json!({"requirements": [{"text": "", "terms": [""], "status": "", "evidence": [""]}],
+        "experience": picks, "projects": picks, "volunteering": picks, "skills": [""],
+        "summary": "", "cover_letter": "", "notes": "", "section_order": [""]});
+    let mut v = reply::read(reply, &shape, |v| v["summary"] != "" && v["cover_letter"] != "")?;
+    let (_, ids) = library(m);
+    for r in v["requirements"].as_array_mut().unwrap() {
+        r["status"] = json!(status(s(r, "status")));
+        tidy_ids(&mut r["evidence"]);
     }
+    for sec in ["experience", "projects", "volunteering"] {
+        for p in v[sec].as_array_mut().unwrap() {
+            p["id"] = json!(id(s(p, "id")));
+            tidy_ids(&mut p["achievements"]);
+        }
+    }
+    // A skill given by its id, not its words.
+    for sk in v["skills"].as_array_mut().unwrap() {
+        if let Some(Ref { section, index: Some(i), .. }) = ids.get(&id(sk.as_str().unwrap_or(""))) {
+            if section == "skills" {
+                *sk = m["skills"][*i].clone();
+            }
+        }
+    }
+    // Bold and other marks the AI put in of its own accord.
+    for k in ["summary", "cover_letter", "notes"] {
+        v[k] = json!(crate::compose::unmarked(s(&v, k)));
+    }
+    let out: Tailored = serde_json::from_value(v).expect("the shape above");
+    Ok(resolve(&out, m))
+}
+
+/// "met", "partial" or "missing", from what a chat called it ("Partially met", "not met", "yes").
+fn status(text: &str) -> &'static str {
+    let t = text.to_lowercase();
+    if t.contains("part") {
+        "partial"
+    } else if t.contains("met") && !t.contains("not") && !t.contains("unmet") || t == "yes" {
+        "met"
+    } else {
+        "missing"
+    }
+}
+
+/// The id at the start of what a chat wrote for it: "E1.2" from "[e1.2] Led rounds".
+fn id(text: &str) -> String {
+    let t: String = text.trim_start_matches(|c: char| !c.is_alphanumeric()).chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '.').collect();
+    let t = t.trim_end_matches('.').to_uppercase();
+    let mut c = t.chars();
+    if c.next().is_some_and(|c| c.is_ascii_alphabetic()) && c.next().is_some_and(|c| c.is_ascii_digit()) { t } else { text.trim().to_string() }
+}
+
+fn tidy_ids(list: &mut Value) {
+    // Several in one string: "E1.2, C1".
+    let ids: Vec<String> = list.as_array().into_iter().flatten().filter_map(Value::as_str)
+        .flat_map(|t| if t.split([',', ';']).all(|x| x.trim().len() <= 7) { t.split([',', ';']).map(id).collect() } else { vec![id(t)] }).collect();
+    *list = json!(ids);
 }
 
 #[cfg(test)]
@@ -361,6 +413,26 @@ pub(crate) mod tests {
         let reply = format!("```json\n{}\n```", serde_json::to_string(&reply()).unwrap());
         assert_eq!(parse_chat_reply(&reply, &sample()).unwrap()["skills"], json!(["SystmOne"]));
         assert!(parse_chat_reply("no json", &sample()).is_err());
+        // The whole chat pasted, before there is a reply: our own example is not an answer.
+        assert!(parse_chat_reply(&prompt, &sample()).unwrap_err().0.contains("expected format"));
+        assert!(ai::parse_import_reply(&ai::import_chat_prompt("CV")).unwrap_err().0.contains("expected format"));
+    }
+
+    #[test]
+    fn other_ais_loose_replies_still_match() {
+        let v = json!({"requirements": [{"text": "NMC", "terms": "NMC", "status": "Fully met", "evidence": "C1, [E1.1]"},
+                                        {"text": "Mentoring", "terms": null, "status": "Partially met", "evidence": ["E1.2 Mentored 6 students, on the ward"]},
+                                        {"text": "Cannulation", "status": "Not met", "evidence": ["E1.1"]}],
+            "experience": [{"id": "e1", "achievements": [{"id": "E1.3", "reason": "numbers"}, "(E1.1)"]}, "E2"],
+            "projects": null, "skills": ["K2", "IV therapy"], "summary": "**Nurse** on a ward.",
+            "coverLetter": ["Para one.", "Para two."]});
+        let out = parse_chat_reply(&v.to_string(), &sample()).unwrap();
+        assert_eq!(out["selection"]["experience"], json!({"r1": [2, 0], "r2": [0]}));
+        assert_eq!(out["skills"], json!(["SystmOne", "IV therapy"]));
+        assert_eq!((&out["summary"], &out["cover_letter"]), (&json!("Nurse on a ward."), &json!("Para one.\n\nPara two.")));
+        let st: Vec<_> = out["requirements"].as_array().unwrap().iter().map(|r| r["status"].as_str().unwrap()).collect();
+        assert_eq!(st, ["met", "partial", "missing"]);
+        assert_eq!(out["requirements"][0]["evidence"].as_array().unwrap().len(), 2);
     }
 
     #[test]

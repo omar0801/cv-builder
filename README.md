@@ -14,7 +14,7 @@ A free desktop app for Windows and Mac. Add your experience once, paste a job ad
 ## How it works
 
 1. **Add your material once.** Import your old CV (PDF or Word), check what was read, then add the roles, projects, volunteering and achievements that never fitted on one page.
-2. **Paste a job ad**, or its link. Claude shows what the ad asks for, what you have that meets it, and what is missing.
+2. **Paste a job ad**, or its link. The AI shows what the ad asks for, what you have that meets it, and what is missing.
 3. **Choose what goes on.** Untick anything you would rather leave out, and edit the summary and letter.
 4. **Get your PDFs.** Pick a template, move or leave off sections, or fit it all on one page.
 
@@ -25,10 +25,10 @@ A free desktop app for Windows and Mac. Add your experience once, paste a job ad
 
 ## What you get
 
-- **Honest CVs.** Claude picks from your material. If the ad asks for something you don't have, the app tells you and leaves it off the CV.
+- **Honest CVs.** The AI picks from your material. If the ad asks for something you don't have, the app tells you and leaves it off the CV.
 - **Readable by employers' systems.** Every CV is read back as an applicant tracking system (ATS) would read it, and you see the result.
 - **For any kind of work**, including a first job with no paid experience yet.
-- **Your files stay yours.** Everything is saved in a folder on your computer. Your material goes to Claude only when you ask for an import or a match.
+- **Your files stay yours.** Everything is saved in a folder on your computer. Your material goes to the AI you choose only when you ask for an import or a match.
 - **Every application saved**, so you can reopen it, change it and make it again.
 
 ## Six templates
@@ -52,17 +52,17 @@ The app is not code-signed yet, so your computer will ask once if you trust it:
 
 The first CV you make downloads about 40 MB, once. After that, making PDFs works offline. When there is a new version, the app offers **Restart to update**.
 
-## Using Claude
+## Choosing an AI
 
-The app is free. Claude does the reading and matching, in one of two ways:
+The app is free. An AI does the reading and matching, in one of two ways:
 
-| | Free | With an API key |
+| | Free, with the AI you already use | With a Claude API key |
 |---|---|---|
-| **How** | Copy the app's prompt into any Claude chat, then paste the reply back | One click in the app. Choose the model in **Settings** |
-| **You need** | A Claude account, on any plan | A key from the Claude Console, added in **Settings** |
+| **How** | Copy the app's prompt into Claude, ChatGPT, Gemini or another AI chat, then paste the reply back | One click in the app. Choose the model in **Settings** |
+| **You need** | An account with that AI. A free one works | A key from the Claude Console, added in **Settings** |
 | **Rough cost per application** | Nothing extra | Opus 5.5 $0.10, Sonnet 5.5 $0.05, Haiku 5.5 under $0.01 |
 
-API use is billed separately from a claude.ai subscription. Your key is kept in Windows Credential Manager or the macOS Keychain, never in a file.
+The prompt is long, so an AI with a short message limit (such as free Copilot) may not take it. API use is billed separately from a claude.ai subscription. Your key is kept in Windows Credential Manager or the macOS Keychain, never in a file.
 
 ## Your files
 

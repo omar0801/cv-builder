@@ -1,6 +1,6 @@
 [package]
 name = "cv-builder"
-version = "2.3.0"
+version = "2.4.0"
 description = "CV Builder: tailored CVs and cover letters"
 edition = "2021"
 default-run = "cv-builder"

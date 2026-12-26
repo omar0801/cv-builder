@@ -11,6 +11,26 @@ pub const AI_MODELS: [(&str, &str, &str); 3] = [
     ("claude-haiku-5-5", "Haiku 5.5", "The cheapest, with simpler writing. Under $0.01 per application."),
 ];
 
+/// The AI chats the free route offers: id, name, and where a new chat starts. "other" is any
+/// other one. Free Copilot is not named: it takes far shorter messages than our prompts.
+pub const CHATS: [(&str, &str, &str); 4] = [
+    ("claude", "Claude", "https://claude.ai/new"),
+    ("chatgpt", "ChatGPT", "https://chatgpt.com/"),
+    ("gemini", "Gemini", "https://gemini.google.com/app"),
+    ("other", "Another", ""),
+];
+
+/// The chat chosen for the free route, or Claude.
+pub fn chat() -> &'static str {
+    let saved = load();
+    let id = saved.get("chat").and_then(Value::as_str).unwrap_or("");
+    CHATS.iter().find(|(c, ..)| *c == id).unwrap_or(&CHATS[0]).0
+}
+
+pub fn chats_json() -> Value {
+    CHATS.iter().map(|(id, name, url)| json!({"id": id, "name": name, "site": url.trim_start_matches("https://").split('/').next()})).collect()
+}
+
 pub const DEFAULT_MODEL: &str = "claude-opus-5-5";
 
 pub fn load() -> Map<String, Value> {

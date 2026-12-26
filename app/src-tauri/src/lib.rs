@@ -13,6 +13,7 @@ pub mod latex;
 pub mod material;
 pub mod paths;
 pub mod pdf;
+pub mod reply;
 pub mod selftest;
 pub mod settings;
 pub mod tailor;

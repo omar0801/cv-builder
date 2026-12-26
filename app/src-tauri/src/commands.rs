@@ -34,6 +34,7 @@ fn handle_sync(cmd: &str, args: &Value) -> Result<Value> {
     match cmd {
         "status" => Ok(json!({"version": env!("CARGO_PKG_VERSION"), "has_material": material::load().is_some(), "material_damaged": material::damaged(), "has_key": !ai::get_api_key().is_empty(),
                               "model": settings::ai_model(), "models": settings::models_json(),
+                              "chat": settings::chat(), "chats": settings::chats_json(),
                               "template": compose::template(&settings::template()).id, "templates": compose::templates_json(),
                               "data_folder": paths::data_root().to_string_lossy()})),
         "read_cv" => read_cv(args),
@@ -71,6 +72,14 @@ fn handle_sync(cmd: &str, args: &Value) -> Result<Value> {
             }
             settings::save("ai_model", json!(id))?;
             Ok(json!({"model": id}))
+        }
+        "save_chat" => {
+            let id = arg(args, "chat");
+            if settings::CHATS.iter().all(|(c, ..)| *c != id) {
+                return user("That AI is not available.");
+            }
+            settings::save("chat", json!(id))?;
+            Ok(json!({"chat": id}))
         }
         "tailor_prompt" => {
             let m = saved_material()?;
@@ -397,12 +406,14 @@ fn rename_application(args: &Value) -> Result<Value> {
     Ok(json!({"company": company, "role": role}))
 }
 
-/// The two sites the steps send people to, and no others.
+/// The sites the steps send people to, and no others.
 fn open_site(args: &Value) -> Result<Value> {
     let url = match arg(args, "site") {
-        "chat" => "https://claude.ai/new",
         "console" => "https://platform.claude.com/",
-        _ => return user("That site cannot be opened from here."),
+        site => match settings::CHATS.iter().find(|(id, _, url)| *id == site && !url.is_empty()) {
+            Some((_, _, url)) => url,
+            None => return user("That site cannot be opened from here."),
+        },
     };
     paths::open_path(Path::new(url));
     Ok(json!({}))
@@ -456,6 +467,10 @@ mod tests {
         );
         assert_eq!(handle("save_template", json!({"template": "fancy"})).await.unwrap_err().0, "That template is not available.");
         assert_eq!(handle("save_model", json!({"model": "claude-other"})).await.unwrap_err().0, "That model is not available.");
+        assert_eq!(handle("save_chat", json!({"chat": "nope"})).await.unwrap_err().0, "That AI is not available.");
+        for site in ["other", "https://example.com"] {
+            assert!(handle("open_site", json!({"site": site})).await.is_err());
+        }
         // Deleting or renaming refuses anything outside jobs/<company>/<role>/.
         let outside = std::env::temp_dir().to_string_lossy().into_owned();
         for cmd in ["delete_application", "rename_application"] {

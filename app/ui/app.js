@@ -149,7 +149,7 @@ function primary(label, act, { disabled = false, busyLabel = "Working", extra = 
                 : `<button class="btn primary lg" data-act="${act}" ${extra} data-primary title="${MOD_KEY}" ${disabled ? "disabled" : ""}>${label}</button>`;
 }
 
-// The free route's main action follows its order: copy the prompt, then read Claude's reply.
+// The free route's main action follows its order: copy the prompt, then read the AI's reply.
 const chatPrimary = (r, readAct, copyAct) => r.copied || (r.reply || "").trim() ? primary("Read the reply", readAct, { busyLabel: "Reading" }) : primary("Copy prompt", copyAct);
 // Redraw only the footer, so the caret stays where the user is typing.
 function refreshFoot() { const f = $(".foot"); if (f) f.outerHTML = S.mode === "setup" ? SETUP_FOOT[S.step]() : appFoot(); }
@@ -159,7 +159,7 @@ function foot(left, right) {
   return `<footer class="foot"><div class="foot-in">${left}<div class="right">${right}</div></div></footer>`;
 }
 
-// While Claude works (up to a minute): what it is doing, how long so far, and a way out.
+// While the AI works (up to a minute): what it is doing, how long so far, and a way out.
 const elapsed = () => `${Math.max(0, Math.round((Date.now() - (S.busyStart || Date.now())) / 1000))} seconds so far`;
 function workingPanel(what) {
   if (!S.busy || !S.canCancel) return "";
@@ -200,8 +200,8 @@ function routeCard(r, title, extra = "") {
   if (S.mode === "app" && st.has_key) {
     const key = r.route === "key";
     return `<section class="card"><header><h2>${title}</h2></header>
-      <p class="route-line">${key ? `With your Claude API key${modelNow() ? ` and Claude ${esc(modelNow().name)}` : ""}. One click, about 30 seconds.` : "Free, through a Claude chat."}
-        <button class="btn quiet" data-act="route-switch" data-to="${key ? "chat" : "key"}">${key ? "Use a free Claude chat instead" : "Use my API key instead"}</button></p>
+      <p class="route-line">${key ? `With your Claude API key${modelNow() ? ` and Claude ${esc(modelNow().name)}` : ""}. One click, about 30 seconds.` : "Free, through an AI chat."}
+        <button class="btn quiet" data-act="route-switch" data-to="${key ? "chat" : "key"}">${key ? "Use a free AI chat instead" : "Use my API key instead"}</button></p>
       ${extra}</section>`;
   }
   const keyBox = r.route === "key" && !st.has_key ? `
@@ -211,7 +211,7 @@ function routeCard(r, title, extra = "") {
   return `<section class="card">
     <header><h2>${title}</h2></header>
     <label class="choice"><input type="radio" name="route" value="chat" ${r.route === "chat" ? "checked" : ""}>
-      <div><b>Free, through a Claude chat</b><small>Copy a prompt into claude.ai, then paste the reply back. Any plan works, including free. Takes a minute longer.</small></div></label>
+      <div><b>Free, through an AI chat</b><small>Copy a prompt into Claude, ChatGPT, Gemini or another AI, then paste the reply back. Free accounts work. Takes a minute longer.</small></div></label>
     <label class="choice"><input type="radio" name="route" value="key" ${r.route === "key" ? "checked" : ""}>
       <div><b>With your own Claude API key</b><small>${st.has_key ? "Your key is saved. One click, about 30 seconds." : "Paid: each use takes a little credit from your Claude Console account. One click, about 30 seconds."}</small></div></label>
     ${keyBox}
@@ -219,14 +219,23 @@ function routeCard(r, title, extra = "") {
   </section>`;
 }
 
+// The AI chat chosen for the free route, from settings.rs. "Another" has no site to open.
+const chatNow = () => (S.status?.chats || []).find((c) => c.id === S.status.chat) || { id: "claude", name: "Claude", site: "claude.ai" };
+
 function chatSteps(what, copyAct) {
   const r = S.mode === "setup" ? S : S.A;
-  return `<ol class="steps-list">
-    <li><div>${r.copied ? `<b>Prompt copied.</b> It is a message for Claude, with ${what} and the instructions.<div style="margin-top:8px"><button class="btn secondary" data-act="${copyAct}">Copy again</button></div>`
-                       : `<b>Press Copy prompt below.</b> It copies a message for Claude, with ${what} and the instructions.`}</div></li>
-    <li><div><b>Paste it into a new chat at claude.ai</b> and send it. Any plan works, including free.<div style="margin-top:8px"><button class="btn secondary" data-act="open-site" data-to="chat">Open claude.ai</button></div></div></li>
-    <li><div><b>Copy Claude's whole reply and paste it here,</b> then press Read the reply below.
-      <textarea class="textarea" id="replyInput" aria-label="Claude’s reply" style="margin-top:8px;min-height:110px" placeholder="Paste Claude's reply"${errAttr("reply")}>${esc(r.reply)}</textarea>${fieldErr("reply")}</div></li>
+  const c = chatNow();
+  const other = c.id === "other";
+  return `<div class="chat-pick"><span id="chatT">Your AI</span><div class="seg" role="group" aria-labelledby="chatT">${(S.status?.chats || [c]).map((x) =>
+      `<button type="button" class="${x.id === c.id ? "on" : ""}" data-act="chat" data-to="${x.id}" aria-pressed="${x.id === c.id}">${esc(x.name)}</button>`).join("")}</div></div>
+  <ol class="steps-list">
+    <li><div>${r.copied ? `<b>Prompt copied.</b> It holds ${what} and the instructions.<div style="margin-top:8px"><button class="btn secondary" data-act="${copyAct}">Copy again</button></div>`
+                       : `<b>Press Copy prompt below.</b> It copies ${what} and the instructions.`}</div></li>
+    <li><div><b>Paste it into a new chat${other ? " with your AI" : ` at ${esc(c.site)}`}</b> and send it. ${other ? "It must accept long messages: free Copilot, for example, may not." : "A free account works."}${
+      c.id === "chatgpt" ? ` If it turns into an attachment, type <q>Follow the attached instructions</q> before you send it.` : ""}${
+      other ? "" : `<div style="margin-top:8px"><button class="btn secondary" data-act="open-site" data-to="${c.id}">Open ${esc(c.name)}</button></div>`}</div></li>
+    <li><div><b>Copy the whole reply and paste it here,</b> then press Read the reply below.
+      <textarea class="textarea" id="replyInput" aria-label="The AI’s reply" style="margin-top:8px;min-height:110px" placeholder="Paste the reply"${errAttr("reply")}>${esc(r.reply)}</textarea>${fieldErr("reply")}</div></li>
   </ol>`;
 }
 
@@ -244,23 +253,23 @@ const SETUP = {
         <input type="file" id="fileInput" accept=".pdf,.docx" aria-label="Choose your current CV, PDF or Word" title="Choose your current CV">
       </label>`;
     let action = "";
-    if (S.material && S.read) action = S.file ? `<p class="muted" style="margin:0">Claude has read this CV. Press Continue, or choose another file to start again.</p>` : "";
+    if (S.material && S.read) action = S.file ? `<p class="muted" style="margin:0">This CV has been read. Press Continue, or choose another file to start again.</p>` : "";
     else if (S.file && S.route === "key" && !st.has_key) action = `<p class="muted" style="margin:0">Save a key first, or use the free route.</p>`;
     else if (S.file && S.route === "chat") action = chatSteps("your CV text", "copy-prompt");
     return `<div class="wrap">
       <div class="col">
         <div class="intro"><h2>Start with the CV you already have</h2>
-          <p>Claude, an AI assistant, reads it into fields you can check and edit, so you never retype your work history. You can add more than fits on one CV afterwards.</p></div>
+          <p>An AI reads it into fields you can check and edit, so you never retype your work history. You can add more than fits on one CV afterwards.</p></div>
         ${errorNote()}${st.material_damaged ? `<div class="note bad" role="alert"><div><b>Your saved material could not be read.</b> Your applications are safe. Try again first. If that does not work, set up again below: the old file is kept.
           <div class="note-acts"><button class="btn secondary sm" data-act="reload">Try again</button><button class="btn secondary sm" data-act="open-file" data-path="${esc(st.data_folder)}">Show folder</button></div></div></div>` : ""}${workingPanel("Nothing is saved until you check it. This usually takes under a minute:")}${fileCard}
-        ${routeCard(S, "How should Claude read it?", action)}
+        ${routeCard(S, "How should the AI read it?", action)}
         ${S.scratch ? "" : `<div><button class="btn quiet" data-act="scratch">No CV yet? Start from scratch</button></div>`}
       </div>
       <aside class="aside"><section class="card">
         <header><h2>What happens to your CV</h2></header>
         <ul class="facts">
-          <li>The file is read on this computer. Only its text is sent to Claude, just to read it.</li>
-          <li>Claude copies facts from your CV. It does not add or improve anything at this step.</li>
+          <li>The file is read on this computer. Only its text goes to the AI you choose, just to read it.</li>
+          <li>The AI is told to copy facts only, and not to add or improve anything at this step.</li>
           <li>You check every field next to your original before anything is saved.</li>
           <li>Your CV and material are saved only on this computer.</li>
         </ul></section></aside>
@@ -271,7 +280,7 @@ const SETUP = {
     const n = (S.material.flags || []).length;
     return `<div class="wrap beside">
       <div class="col">
-        <div class="intro"><h2>${S.scratch ? "Tell us about yourself" : "Check what Claude read from your CV"}</h2>
+        <div class="intro"><h2>${S.scratch ? "Tell us about yourself" : "Check what was read from your CV"}</h2>
           <p>${S.scratch ? "Fill in what you can. No paid work yet? Skip that part: projects and volunteering come next." : `From ${esc(S.file?.name || "your CV")}. Compare it with your original and fix anything wrong.`}${n ? ` <b>${plural(n, "thing")} to check</b> ${n > 1 ? "are" : "is"} marked in amber.` : ""}</p></div>
         ${errorNote()}${looseFlags()}${detailsCard()}${sectionCard("experience")}${sectionCard("education")}${listCard("skills")}
       </div>
@@ -283,7 +292,7 @@ const SETUP = {
     return `<div class="wrap">
       <div class="col">
         <div class="intro"><h2>Add what never fitted on one CV</h2>
-          <p>The more you add, the better each tailored CV gets: for every job, Claude picks the strongest pieces and leaves the rest out. Everything here is optional.</p></div>
+          <p>The more you add, the better each tailored CV gets: for every job, the AI picks the strongest pieces and leaves the rest out. Everything here is optional.</p></div>
         ${errorNote()}
         <div class="note info"><div><b>Good achievements are specific.</b> Numbers, results, praise you received, a problem you fixed, something you set up or improved. Add them to your roles on the previous step, or below.</div></div>
         ${sectionCard("projects")}${sectionCard("volunteering")}${Object.keys(LISTS).slice(1).map(listCard).join("")}
@@ -477,7 +486,7 @@ function countsLine(c) {
   const parts = COUNTED.filter(([k]) => c[k]).map(([k, one]) => plural(c[k], one));
   return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0] || "Nothing added yet";
 }
-const DEPTH_HINT = "The more there is to choose from, the closer Claude can match each job. One page is plenty when you are starting out, and two are fine for a long career.";
+const DEPTH_HINT = "The more there is to choose from, the closer each CV can match its job. One page is plenty when you are starting out, and two are fine for a long career.";
 
 function summaryPanel() {
   return `<aside class="aside"><section class="card">
@@ -624,7 +633,7 @@ const SCREENS = {
     return `<header class="head app-head" data-tauri-drag-region><div class="title" data-tauri-drag-region><h1 data-tauri-drag-region>My material</h1></div></header>
       <main class="body" id="main" tabindex="-1"><div class="wrap beside has-index">
         <div class="col">
-          <div class="intro"><h2>Everything Claude can pick from</h2><p>Claude only uses what is here, for every application. Add anything that might help: the more it can choose from, the closer each CV fits.</p></div>
+          <div class="intro"><h2>Everything your CVs can use</h2><p>Every application is made from what is here, and only that. Add anything that might help: the more it can choose from, the closer each CV fits.</p></div>
           ${errorNote()}${looseFlags()}${detailsCard()}${sectionCard("experience")}${sectionCard("education")}${listCard("skills")}
           ${sectionCard("projects")}${sectionCard("volunteering")}${Object.keys(LISTS).slice(1).map(listCard).join("")}
         </div>
@@ -714,7 +723,7 @@ async function saveMaterial() {
 // Matching and making a CV work from the saved material, so edits not saved yet are saved first,
 // and so is all of it when its file has gone (the folder moved or deleted while the app was open).
 async function savedFirst() {
-  if (!hasContent(S.material)) throw new Error("My material is empty. Add your work, education or skills there first: Claude can only pick from what is in it.");
+  if (!hasContent(S.material)) throw new Error("My material is empty. Add your work, education or skills there first: a CV can only be made from what is in it.");
   if (S.dirty) { await saveMaterial(); toast("My material was saved too"); return; }
   if ((await api("load_material")).material) return;
   await saveMaterial(); toast("My material was missing from its folder, so it was saved again");
@@ -742,12 +751,12 @@ const APP = {
           </div>
           <label class="field"><span>Job ad</span><textarea class="textarea job" data-app="job" placeholder="Paste the whole ad: duties, requirements and anything about the employer."${errAttr("job")}>${esc(A.job)}</textarea>${fieldErr("job")}</label>
         </section>
-        ${routeCard(A, "How Claude matches it", extra)}
+        ${routeCard(A, "How to match it", extra)}
       </div>
       <aside class="aside"><section class="card">
-        <header><h2>Claude picks from your material</h2><button class="btn quiet" data-act="screen" data-to="material">Edit</button></header>
+        <header><h2>Picked from your material</h2><button class="btn quiet" data-act="screen" data-to="material">Edit</button></header>
         <p class="lead">${countsLine(c)}.</p>
-        <p class="muted" style="margin:0">It chooses and orders what fits this job. It never adds facts, and anything the ad asks for that you do not have is shown as missing.</p>
+        <p class="muted" style="margin:0">The AI chooses and orders what fits this job. It is told never to add facts, and anything the ad asks for that you do not have is shown as missing.</p>
       </section></aside>
     </div>`;
   },
@@ -892,7 +901,7 @@ const CV_SECTIONS = { summary: "Summary", experience: "Experience", education: "
   certifications: "Certifications", languages: "Languages", awards: "Awards", publications: "Publications", interests: "Interests" };
 const USUAL = Object.keys(CV_SECTIONS);
 const fullOrder = (keys) => [...new Set([...(keys || []).filter((k) => CV_SECTIONS[k]), ...USUAL])]; // as section_order in compose.rs
-// The template's own order (Technical has one), else Claude's for this person and job, else the usual.
+// The template's own order (Technical has one), else the AI's for this person and job, else the usual.
 const suggestedOrder = (A = S.A) => { const own = S.status?.templates?.find((t) => t.id === (A.template || S.status.template))?.order; return fullOrder(own?.length ? own : A.t?.section_order); };
 // Technical prints skills in whole rows, as its original did: a group with a skill picked gets the rest of its
 // skills, but never one the user turned off (t.off). Once: after that, each press on Match stands. Another template goes back
@@ -1113,7 +1122,7 @@ function focusedSelector(el = document.activeElement) {
   return null;
 }
 
-// One job at a time: a double click must not ask Claude twice. `fn` gets `alive()`, false once
+// One job at a time: a double click must not ask the AI twice. `fn` gets `alive()`, false once
 // the user has pressed Cancel, so a late answer is dropped instead of changing the screen.
 let runSeq = 0;
 async function run(label, fn, { cancel = false, field = null, retry = null } = {}) {
@@ -1209,7 +1218,7 @@ function editedMaterial() {
 function jobReady() {
   const A = S.A;
   if (!A.company.trim()) { fieldProblem("company", "Add the company name.", "[data-app=company]"); return false; }
-  if (A.job.trim().split(/\s+/).length < 40) { fieldProblem("job", "Paste the full job ad: Claude needs the duties and requirements, not just the title.", "[data-app=job]"); return false; }
+  if (A.job.trim().split(/\s+/).length < 40) { fieldProblem("job", "Paste the full job ad: it needs the duties and requirements, not just the title.", "[data-app=job]"); return false; }
   return true;
 }
 
@@ -1251,7 +1260,7 @@ async function copyPrompt(get, holder) {
     if (!holder.prompt) holder.prompt = await get();
     await navigator.clipboard.writeText(holder.prompt);
     holder.copied = true; render("#replyInput");
-    toast("Prompt copied. Paste it into a new Claude chat.");
+    toast(`Prompt copied. Paste it into a new ${chatNow().id === "other" ? "" : `${chatNow().name} `}chat.`);
   } catch (e) { S.error = e.message || "Could not copy. Try again."; render(); }
 }
 
@@ -1272,17 +1281,17 @@ const ACTIONS = {
   "remove-key": async () => {
     try { await api("save_api_key", { key: "" }); S.status = await api("status"); } catch (e) { toast(e.message); return; }
     S.route = "chat"; if (S.A) S.A.route = "chat";
-    toast("Key removed. CV Builder uses the free Claude chat route."); render(); refreshSettings("[data-act=settings-close]");
+    toast("Key removed. CV Builder uses the free AI chat route."); render(); refreshSettings("[data-act=settings-close]");
   },
   "read-key": async () => (await mayReplace("replaced with what Claude reads")) && run("Claude is reading your CV", async (alive) => { const m = await api("import_with_key", { text: S.file.text }); if (alive()) accept(m); }, { cancel: true }),
   "cancel-run": () => { runSeq++; S.busy = null; S.canCancel = false; render(); say("Stopped"); },
   "copy-prompt": () => copyPrompt(async () => (await api("import_prompt", { text: S.file.text })).prompt, S),
   "read-reply": async () => {
     const reply = $("#replyInput").value.trim();
-    if (!reply) { fieldProblem("reply", "Paste Claude's reply into the box first.", "#replyInput"); return; }
+    if (!reply) { fieldProblem("reply", "Paste the AI's reply into the box first.", "#replyInput"); return; }
     S.reply = reply;
-    if (!(await mayReplace("replaced with what Claude read"))) return;
-    return run("Reading Claude's reply", async () => accept(await api("parse_import_reply", { reply })), { field: "reply" });
+    if (!(await mayReplace("replaced with what the AI read"))) return;
+    return run("Reading the reply", async () => accept(await api("parse_import_reply", { reply })), { field: "reply" });
   },
   scratch: async () => {
     if (!(await mayReplace("cleared"))) return;
@@ -1291,6 +1300,10 @@ const ACTIONS = {
   "setup-goto": (el) => setupGo(el.dataset.to),
   "enter-app": async () => { S.mode = "app"; S.screen = "new"; S.A = newApp(); await refreshApps(); render("[data-app=company]"); },
   // material editing
+  chat: async (el) => {
+    try { S.status.chat = (await api("save_chat", { chat: el.dataset.to })).chat; } catch (e) { toast(e.message); return; }
+    render(`[data-act=chat][data-to=${el.dataset.to}]`);
+  },
   "route-switch": (el) => { const r = S.mode === "setup" ? S : S.A; r.route = S.route = el.dataset.to; S.error = null; render(`[data-act=route-switch]`); },
   "add-ach": (el) => { // at the end, or below line `at`
     const { sec, i, at } = el.dataset, list = S.material[sec][i].achievements, j = at === undefined ? list.length : +at + 1;
@@ -1371,9 +1384,9 @@ const ACTIONS = {
   "read-match": () => {
     if (!jobReady()) return;
     const reply = $("#replyInput").value.trim();
-    if (!reply) { fieldProblem("reply", "Paste Claude's reply into the box first.", "#replyInput"); return; }
+    if (!reply) { fieldProblem("reply", "Paste the AI's reply into the box first.", "#replyInput"); return; }
     S.A.reply = reply;
-    return run("Reading Claude's reply", async () => { const m = S.A.sent || (await api("load_material")).material || S.material; useMatch(await api("parse_tailor_reply", { reply, material: m }), m); }, { field: "reply" });
+    return run("Reading the reply", async () => { const m = S.A.sent || (await api("load_material")).material || S.material; useMatch(await api("parse_tailor_reply", { reply, material: m }), m); }, { field: "reply" });
   },
   "toggle-skill": (el) => {
     const s = el.dataset.skill; const list = S.A.t.skills; const i = list.indexOf(s);
@@ -1840,7 +1853,7 @@ function settingsHtml() {
   const key = st.has_key
     ? `<p>Saved securely on this computer. Matching with it uses credit from your Claude Console account.</p>
        <div><button class="btn secondary sm" data-act="remove-key">Remove key</button></div>`
-    : `<p>No key saved, so CV Builder uses the free Claude chat route.</p>
+    : `<p>No key saved, so CV Builder uses the free AI chat route.</p>
        <div class="row"><input class="input" type="password" id="keyInput" placeholder="sk-ant-..." autocomplete="off" value="${esc(S.keyDraft)}" aria-label="Claude API key"${errAttr("key")}>
          <button class="btn secondary" data-act="save-key">Save key</button></div>${fieldErr("key")}${keyHelp()}`;
   return `<h2 id="dlgT">Settings</h2><div class="dialog-body">

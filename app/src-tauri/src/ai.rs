@@ -1,7 +1,7 @@
 //! Claude: the API key, reading a job ad from a link, and reading a CV into the material.
 //!
 //! Two routes everywhere: one Claude API request with the user's own key (structured output,
-//! so the answer always has the right shape), or a prompt the user pastes into any Claude chat,
+//! so the answer always has the right shape), or a prompt the user pastes into any AI chat,
 //! whose JSON reply they paste back.
 
 use std::time::Duration;
@@ -15,9 +15,9 @@ use anthropic::{ApiErrorKind, CallError};
 use regex::Regex;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 
-use crate::{char_len, user, Result, UserError};
+use crate::{char_len, reply, user, Result, UserError};
 
 pub const MAX_JOB_CHARS: usize = 60_000; // longer job pages are cut
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(300); // thinking on a long ad can take a while
@@ -211,7 +211,7 @@ pub async fn ask<T: DeserializeOwned + schemars::JsonSchema>(
 ) -> Result<T> {
     let key = get_api_key();
     if key.is_empty() {
-        return user("No Claude API key yet. Add your key, or use the free route through a Claude chat.");
+        return user("No Claude API key yet. Add your key, or use the free route through an AI chat.");
     }
     let client = anthropic::ClientBuilder::from_env()
         .api_key(key)
@@ -257,23 +257,6 @@ fn call_error(e: CallError) -> UserError {
         _ => "Claude's answer could not be read. Try again.".into(),
     };
     UserError(msg)
-}
-
-/// The JSON object in a pasted chat reply: inside a ```json block if there is one, else from the
-/// first "{" to the last "}".
-pub fn json_in_reply(reply: &str) -> Result<&str> {
-    let text = reply.trim();
-    if let Some(c) = Regex::new(r"(?s)```(?:json)?\s*(\{.*\})\s*```").unwrap().captures(text) {
-        return Ok(c.get(1).unwrap().as_str());
-    }
-    match (text.find('{'), text.rfind('}')) {
-        (Some(a), Some(b)) if b > a => Ok(&text[a..=b]),
-        _ => user("This is not Claude's reply. In the Claude chat, copy the whole answer (the copy button under it), then paste it again."),
-    }
-}
-
-pub fn bad_format<T>() -> Result<T> {
-    user("Claude's reply is not in the expected format. Ask it to \"reply with only the JSON code block\", copy that, and try again.")
 }
 
 // ---- reading an existing CV into the material ----
@@ -367,6 +350,9 @@ pub struct ImportedCV {
     pub flags: Vec<Flag>,
 }
 
+/// The last line of every chat prompt. After a long CV or ad some AIs forget the format, or chat about it instead.
+pub const CHAT_END: &str = "Do this now, without asking anything first. Reply with only the JSON code block described above, complete and in the chat itself: no other words, no web search, no canvas and no file.";
+
 fn cv_message(cv_text: &str) -> String {
     format!("<cv>\n{cv_text}\n</cv>\n\nRead this CV into the fields.")
 }
@@ -383,24 +369,30 @@ pub async fn import_cv(cv_text: &str, model: &str) -> Result<Value> {
     Ok(serde_json::to_value(out).expect("plain data"))
 }
 
-/// A prompt to paste into any Claude chat, for people without an API key.
+/// A prompt to paste into any AI chat, for people without an API key.
 pub fn import_chat_prompt(cv_text: &str) -> String {
-    format!("{IMPORT_PROMPT}\n\n{IMPORT_CHAT_FORMAT}\n\n{}", cv_message(cv_text))
+    format!("{IMPORT_PROMPT}\n\n{IMPORT_CHAT_FORMAT}\n\n{}\n\n{CHAT_END}", cv_message(cv_text))
 }
 
-/// Read the JSON a Claude chat sent back for import_chat_prompt().
+/// Read the JSON an AI chat sent back for import_chat_prompt().
 pub fn parse_import_reply(reply: &str) -> Result<Value> {
-    let json = json_in_reply(reply)?;
-    match serde_json::from_str::<ImportedCV>(json) {
-        Ok(out) => Ok(serde_json::to_value(out).expect("plain data")),
-        Err(_) => bad_format(),
+    let entries = json!([{"title": "", "organisation": "", "location": "", "start": "", "end": "", "achievements": [""]}]);
+    let shape = json!({"details": {"name": "", "email": "", "phone": "", "location": "", "links": [""], "relocate": false},
+        "experience": entries, "education": entries, "projects": entries, "volunteering": entries,
+        "skills": [""], "certifications": [""], "languages": [""], "awards": [""], "publications": [""], "interests": [""],
+        "flags": [{"where": "", "message": ""}]});
+    let mut out = reply::read(reply, &shape, |v| v["details"]["name"] != "" || ["experience", "education", "projects", "volunteering", "skills"].iter().any(|k| v[k] != json!([])))?;
+    let d = &mut out["details"];
+    d["email"] = json!(reply::address(d["email"].as_str().unwrap_or("")));
+    for link in d["links"].as_array_mut().unwrap() {
+        *link = json!(reply::address(link.as_str().unwrap_or("")));
     }
+    Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn html_to_text_keeps_words_only() {
@@ -435,9 +427,20 @@ mod tests {
         assert_eq!(out["experience"][0]["title"], "Staff Nurse");
         assert_eq!(out["education"], json!([]));
         assert_eq!(out["flags"][0]["where"], "Staff Nurse, end date");
-        for bad in ["no json here", "```json\n{\"details\": 5}\n```"] {
+        for bad in ["no json here", "```json\n{\"details\": 5, \"skills\": []}\n```"] {
             assert!(parse_import_reply(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn other_ais_loose_import_replies_still_read() {
+        let out = parse_import_reply(r#"{"details": {"name": "Priya Shah", "email": "[p@example.com](mailto:p@example.com)", "links": "[linkedin.com/in/p](https://linkedin.com/in/p)", "phone": null},
+            "experience": [{"title": "Staff Nurse", "organisation": null, "start": 2021, "achievements": "Led rounds"}],
+            "skills": {"Clinical": ["IV therapy"]}, "languages": [{"language": "French", "level": "B2"}]}"#).unwrap();
+        assert_eq!(out["details"]["email"], "p@example.com");
+        assert_eq!(out["details"]["links"], json!(["https://linkedin.com/in/p"]));
+        assert_eq!((&out["experience"][0]["start"], &out["experience"][0]["achievements"]), (&json!("2021"), &json!(["Led rounds"])));
+        assert_eq!((&out["skills"], &out["languages"]), (&json!(["IV therapy"]), &json!(["French, B2"])));
     }
 
     #[test]
