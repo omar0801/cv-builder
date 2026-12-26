@@ -149,8 +149,9 @@ function primary(label, act, { disabled = false, busyLabel = "Working", extra = 
                 : `<button class="btn primary lg" data-act="${act}" ${extra} data-primary title="${MOD_KEY}" ${disabled ? "disabled" : ""}>${label}</button>`;
 }
 
-// The free route's main action follows its order: copy the prompt, then read the AI's reply.
-const chatPrimary = (r, readAct, copyAct) => r.copied || (r.reply || "").trim() ? primary("Read the reply", readAct, { busyLabel: "Reading" }) : primary("Copy prompt", copyAct);
+// The free route's main action reads the reply, once there is one. Copying the prompt is in the steps, beside where it goes.
+const chatPrimary = (r, readAct) => primary("Read the reply", readAct, { busyLabel: "Reading", disabled: !(r.reply || "").trim() });
+const copyLabel = (r) => r.copied ? "Copy again" : "Copy prompt";
 // Redraw only the footer, so the caret stays where the user is typing.
 function refreshFoot() { const f = $(".foot"); if (f) f.outerHTML = S.mode === "setup" ? SETUP_FOOT[S.step]() : appFoot(); }
 
@@ -229,11 +230,11 @@ function chatSteps(what, copyAct) {
   return `<div class="chat-pick"><span id="chatT">Your AI</span><div class="seg" role="group" aria-labelledby="chatT">${(S.status?.chats || [c]).map((x) =>
       `<button type="button" class="${x.id === c.id ? "on" : ""}" data-act="chat" data-to="${x.id}" aria-pressed="${x.id === c.id}">${esc(x.name)}</button>`).join("")}</div></div>
   <ol class="steps-list">
-    <li><div>${r.copied ? `<b>Prompt copied.</b> It holds ${what} and the instructions.<div style="margin-top:8px"><button class="btn secondary" data-act="${copyAct}">Copy again</button></div>`
-                       : `<b>Press Copy prompt below.</b> It copies ${what} and the instructions.`}</div></li>
-    <li><div><b>Paste it into a new chat${other ? " with your AI" : ` at ${esc(c.site)}`}</b> and send it. ${other ? "It must accept long messages: free Copilot, for example, may not." : "A free account works."}${
-      c.id === "chatgpt" ? ` If it turns into an attachment, type <q>Follow the attached instructions</q> before you send it.` : ""}${
-      other ? "" : `<div style="margin-top:8px"><button class="btn secondary" data-act="open-site" data-to="${c.id}">Open ${esc(c.name)}</button></div>`}</div></li>
+    <li><div><b>Copy the prompt, paste it into a new chat${other ? " with your AI" : ` at ${esc(c.site)}`}</b> and send it. It holds ${what} and the instructions. ${
+      other ? "Your AI must accept long messages: free Copilot, for example, may not." : "A free account works."}${
+      c.id === "chatgpt" ? ` If it turns into an attachment, type <q>Follow the attached instructions</q> before you send it.` : ""}
+      <div class="note-acts"><button class="btn secondary" data-act="${copyAct}" data-copy>${copyLabel(r)}</button>${
+      other ? "" : `<button class="btn secondary" data-act="open-site" data-to="${c.id}">Open ${esc(c.name)}</button>`}</div></div></li>
     <li><div><b>Copy the whole reply and paste it here,</b> then press Read the reply below.
       <textarea class="textarea" id="replyInput" aria-label="The AI’s reply" style="margin-top:8px;min-height:110px" placeholder="Paste the reply"${errAttr("reply")}>${esc(r.reply)}</textarea>${fieldErr("reply")}</div></li>
   </ol>`;
@@ -357,7 +358,7 @@ const SETUP_FOOT = {
     if (S.material && S.read) return setupFoot(null, nextStep("review", "Continue"));
     if (!S.file) return setupFoot(null, "");
     return setupFoot(null, S.route === "key" ? primary("Read my CV", "read-key", { disabled: !S.status?.has_key, busyLabel: "Reading" })
-                                            : chatPrimary(S, "read-reply", "copy-prompt"));
+                                            : chatPrimary(S, "read-reply"));
   },
   review: () => setupFoot("import", nextStep("more", S.scratch ? "Continue" : "Looks right, continue")),
   more: () => setupFoot("review", nextStep("template", "Continue")),
@@ -596,7 +597,7 @@ function appFoot() {
   if (A.step === "match") return foot(back("job", "Back to the job"), primary("Make CV and letter", "build", { busyLabel: "Making your CV" }));
   if (A.step === "docs") return foot(A.t ? back("match", "Back to the match") : A.missing.includes(A.tab) ? "" : back("job", "Back to the job"), `<button class="btn secondary" data-act="open-file" data-path="${esc(A.folder || "")}">Show in folder</button>` + docsPrimary());
   return foot("", A.route === "key" ? primary("Match to my material", "match", { disabled: !S.status?.has_key, busyLabel: "Matching" })
-                                    : chatPrimary(A, "read-match", "copy-match"));
+                                    : chatPrimary(A, "read-match"));
 }
 
 const SCREENS = {
@@ -1259,7 +1260,7 @@ async function copyPrompt(get, holder) {
   try {
     if (!holder.prompt) holder.prompt = await get();
     await navigator.clipboard.writeText(holder.prompt);
-    holder.copied = true; render("#replyInput");
+    holder.copied = true; render(chatNow().id === "other" ? "#replyInput" : ".steps-list [data-act=open-site]"); // the next thing to do
     toast(`Prompt copied. Paste it into a new ${chatNow().id === "other" ? "" : `${chatNow().name} `}chat.`);
   } catch (e) { S.error = e.message || "Could not copy. Try again."; render(); }
 }
@@ -1612,7 +1613,7 @@ document.addEventListener("input", (ev) => {
   if (el.dataset.app) {
     const k = el.dataset.app; S.A[k] = el.value; S.A.prompt = null;
     if (S.A.t) { S.A.edited = true; if (k === "job") S.A.adChanged = true; } // the letter names the company, and the record keeps them all
-    if (S.A.copied) { S.A.copied = false; refreshFoot(); } // the copied prompt no longer matches
+    if (S.A.copied) { S.A.copied = false; const b = $("[data-copy]"); if (b) b.textContent = copyLabel(S.A); } // the copied prompt no longer matches
     if (k === "link") { const b = $("[data-act=fetch-job]"); if (b) b.disabled = !el.value.trim(); }
     if (k === "company" || k === "role") {
       const h = $(".app-head .title"); if (h) h.innerHTML = `<h1 data-tauri-drag-region>${esc(S.A.company || "New application")}</h1>${S.A.role ? `<span data-tauri-drag-region>${esc(S.A.role)}</span>` : ""}`;
